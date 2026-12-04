@@ -1,0 +1,26 @@
+{
+  "bulletinUrl": "https://bulletin.lpcc.us",
+  "delaySeconds": 3,
+  "triggers": [
+    {
+      "word": "Song",
+      "scriptPath": "scripts/example-song.ps1"
+    },
+    {
+      "word": "Message",
+      "scriptPath": "scripts/example-sermon.ps1"
+    },
+    {
+      "word": "Sermon",
+      "scriptPath": "scripts/example-sermon.ps1"
+    },
+    {
+      "word": "Scripture",
+      "scriptPath": "scripts/example-scripture.ps1"
+    },
+    {
+      "word": "Announcements",
+      "command": "Write-Output \"Announcements (placeholder — point this at an OBS scene script if you want)\""
+    }
+  ]
+}
