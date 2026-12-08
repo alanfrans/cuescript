@@ -193,6 +193,23 @@ public sealed class AppConfig
     [JsonPropertyName("autoAdvanceByTime")]
     public bool AutoAdvanceByTime { get; set; }
 
+    public const int DefaultMcpPort = 8765;
+
+    /// <summary>When true, the app accepts MCP clients on 127.0.0.1. Off by default.</summary>
+    [JsonPropertyName("mcpEnabled")]
+    public bool McpEnabled { get; set; }
+
+    /// <summary>Loopback port for the MCP HTTP endpoint. Default 8765.</summary>
+    [JsonPropertyName("mcpPort")]
+    public int McpPort { get; set; } = DefaultMcpPort;
+
+    /// <summary>
+    /// Optional bearer token for the MCP endpoint. Null or empty means no auth.
+    /// Never write this value to the log.
+    /// </summary>
+    [JsonPropertyName("mcpToken")]
+    public string? McpToken { get; set; }
+
     /// <summary>Last cue-list file the operator loaded. Reload and the next launch open it when the file still exists.</summary>
     [JsonPropertyName("cueListPath")]
     public string? CueListPath { get; set; }
@@ -342,6 +359,13 @@ public sealed class AppConfig
         {
             config.Obs.Port = ObsConnectionOptions.DefaultPort;
         }
+
+        if (config.McpPort is < 1 or > 65535)
+        {
+            config.McpPort = DefaultMcpPort;
+        }
+
+        config.McpToken = string.IsNullOrWhiteSpace(config.McpToken) ? null : config.McpToken.Trim();
 
         return config;
     }

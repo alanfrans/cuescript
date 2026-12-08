@@ -62,15 +62,23 @@ public class CueListTests
             """, "memory", Clock);
 
         Assert.Equal("10:00", list.Items[0].TimeLabel);
+        Assert.Equal("10:00", list.Items[0].Time);
+        Assert.Null(list.Items[0].Duration);
         Assert.Equal(new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.FromHours(-6)), list.Items[0].Scheduled);
 
         Assert.Equal("10:05:30 · 1:30", list.Items[1].TimeLabel);
+        Assert.Equal("10:05:30", list.Items[1].Time);
+        Assert.Equal("1:30", list.Items[1].Duration);
         Assert.Equal(new DateTimeOffset(2026, 12, 8, 10, 5, 30, TimeSpan.FromHours(-6)), list.Items[1].Scheduled);
 
         Assert.Equal("16:00 · 15:00", list.Items[2].TimeLabel);
+        Assert.Equal("16:00", list.Items[2].Time);
+        Assert.Equal("15:00", list.Items[2].Duration);
         Assert.Equal(new DateTimeOffset(2026, 12, 8, 16, 0, 0, TimeSpan.Zero), list.Items[2].Scheduled);
 
         Assert.Equal("5:00", list.Items[3].TimeLabel);
+        Assert.Null(list.Items[3].Time);
+        Assert.Equal("5:00", list.Items[3].Duration);
         Assert.Null(list.Items[3].Scheduled);
     }
 

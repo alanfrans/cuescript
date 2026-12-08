@@ -1,0 +1,231 @@
+using System.Text.Json.Nodes;
+
+namespace CueScript.Tests;
+
+public class CueListMcpTests
+{
+    private readonly FakeCueSession _session = new();
+    private readonly McpServer _server;
+
+    public CueListMcpTests()
+    {
+        _server = new McpServer(
+            CueScriptMcpTools.CreateRegistry(_session),
+            new CueListResourceProvider(_session),
+            instructions: CueScriptMcpTools.Instructions);
+    }
+
+    [Fact]
+    public async Task Tools_list_has_a_description_and_object_schema_for_every_cue_tool()
+    {
+        var response = await Call("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
+        var tools = response["result"]!["tools"]!.AsArray();
+        var names = tools.Select(tool => tool!["name"]!.GetValue<string>()).ToArray();
+        Assert.Equal(CueScriptMcpTools.ToolNames, names);
+        foreach (var tool in tools)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(tool!["description"]!.GetValue<string>()));
+            Assert.Equal("object", tool["inputSchema"]!["type"]!.GetValue<string>());
+        }
+    }
+
+    [Fact]
+    public async Task Next_and_previous_move_by_one_and_do_not_claim_to_run_steps()
+    {
+        var next = await Call("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"next_item","arguments":{}}}""");
+        var previous = await Call("""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"previous_item"}}""");
+        Assert.Equal(new[] { "move:1", "move:-1" }, _session.Calls);
+        Assert.True(next["result"]!["structuredContent"]!["moved"]!.GetValue<bool>());
+        Assert.Contains("Highlighted", next["result"]!["content"]![0]!["text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Null(previous["result"]!["isError"]);
+    }
+
+    [Fact]
+    public async Task Go_to_requires_exactly_one_of_order_or_index()
+    {
+        var neither = await Call("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"go_to_item","arguments":{}}}""");
+        var both = await Call("""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"go_to_item","arguments":{"order":1,"index":1}}}""");
+        Assert.True(neither["result"]!["isError"]!.GetValue<bool>());
+        Assert.True(both["result"]!["isError"]!.GetValue<bool>());
+        Assert.Empty(_session.Calls);
+
+        var byIndex = await Call("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"go_to_item","arguments":{"index":1}}}""");
+        Assert.Equal("goto:index:1", Assert.Single(_session.Calls));
+        Assert.Null(byIndex["result"]!["isError"]);
+        Assert.Equal("Welcome", byIndex["result"]!["structuredContent"]!["item"]!["text"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Run_current_steps_dispatches_and_auto_advance_requires_a_boolean()
+    {
+        var run = await Call("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_current_steps"}}""");
+        Assert.Equal("run", Assert.Single(_session.Calls));
+        Assert.True(run["result"]!["structuredContent"]!["started"]!.GetValue<bool>());
+
+        var bad = await Call("""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"set_auto_advance","arguments":{}}}""");
+        Assert.True(bad["result"]!["isError"]!.GetValue<bool>());
+
+        var off = await Call("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"set_auto_advance","arguments":{"enabled":false}}}""");
+        Assert.Contains("auto:False", _session.Calls);
+        Assert.False(off["result"]!["structuredContent"]!["enabled"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Load_rejects_both_sources_and_accepts_content()
+    {
+        var both = await Call("""
+            {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"load_cue_list","arguments":{"path":"a.json","content":"[]"}}}
+            """);
+        Assert.True(both["result"]!["isError"]!.GetValue<bool>());
+        Assert.Empty(_session.Calls);
+
+        var loaded = await Call("""
+            {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"load_cue_list","arguments":{"content":"Welcome"}}}
+            """);
+        Assert.Equal("load:content", _session.Calls[0]);
+        Assert.Equal(1, loaded["result"]!["structuredContent"]!["itemCount"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Get_status_does_not_include_secrets()
+    {
+        var response = await Call("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_status"}}""");
+        var raw = response.ToJsonString();
+        Assert.DoesNotContain("password", raw, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("token", raw, StringComparison.OrdinalIgnoreCase);
+        var status = response["result"]!["structuredContent"]!;
+        Assert.Equal("Show", status["title"]!.GetValue<string>());
+        Assert.Equal(1, status["currentIndex"]!.GetValue<int>());
+        Assert.False(status["obs"]!["connected"]!.GetValue<bool>());
+        Assert.Equal("localhost", status["obs"]!["host"]!.GetValue<string>());
+        Assert.False(status["mixerConfigured"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Resources_list_and_read_the_cue_list()
+    {
+        var list = await Call("""{"jsonrpc":"2.0","id":1,"method":"resources/list"}""");
+        Assert.Equal(CueScriptMcpTools.CueListUri, list["result"]!["resources"]![0]!["uri"]!.GetValue<string>());
+
+        var read = await Call("""
+            {"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"cuescript://cuelist"}}
+            """);
+        var text = read["result"]!["contents"]![0]!["text"]!.GetValue<string>();
+        Assert.Contains("Welcome", text, StringComparison.Ordinal);
+        Assert.Equal("application/json", read["result"]!["contents"]![0]!["mimeType"]!.GetValue<string>());
+
+        var missing = await Call("""
+            {"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"cuescript://missing"}}
+            """);
+        Assert.Equal(McpErrorCodes.ResourceNotFound, missing["error"]!["code"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void Cue_list_resource_omits_inline_commands_and_open_arguments()
+    {
+        var list = CueListParser.Parse("""
+            {
+              "title": "Show",
+              "items": [
+                {
+                  "order": 1,
+                  "text": "Welcome",
+                  "time": "19:00",
+                  "steps": [
+                    { "type": "PowerShell", "command": "secret-inline", "scriptPath": "scripts/a.ps1" },
+                    { "type": "Open", "path": "C:\\\\show\\\\a.bat", "arguments": "password=hunter2" }
+                  ]
+                }
+              ]
+            }
+            """, "memory");
+        var json = CueListResourceWriter.Write(list);
+        Assert.Contains("Welcome", json, StringComparison.Ordinal);
+        Assert.Contains("scripts/a.ps1", json, StringComparison.Ordinal);
+        Assert.Contains("a.bat", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-inline", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"command\"", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"arguments\"", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("password", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<JsonObject> Call(string json)
+    {
+        var result = await _server.HandleMessageAsync(json);
+        Assert.False(string.IsNullOrWhiteSpace(result.Json));
+        return JsonNode.Parse(result.Json!)!.AsObject();
+    }
+
+    private sealed class FakeCueSession : ICueListSession
+    {
+        public List<string> Calls { get; } = new();
+
+        public CueSessionSnapshot Snapshot()
+        {
+            return new CueSessionSnapshot
+            {
+                Status = new CueSessionStatus
+                {
+                    Title = "Show",
+                    Source = "memory",
+                    CurrentIndex = 1,
+                    ItemCount = 1,
+                    LineCount = 3,
+                    DelaySeconds = 3,
+                    ObsHost = "localhost",
+                    ObsPort = 4455
+                },
+                Items =
+                [
+                    new CueSessionItem { Index = 0, Kind = "begin", Text = "Begin" },
+                    new CueSessionItem
+                    {
+                        Index = 1,
+                        Kind = "item",
+                        Order = 1,
+                        Text = "Welcome",
+                        Time = "19:00",
+                        HasSteps = true,
+                        IsCurrent = true,
+                        Option = "Main"
+                    },
+                    new CueSessionItem { Index = 2, Kind = "end", Text = "End" }
+                ],
+                CueListJson = """{"title":"Show","source":"memory","items":[{"order":1,"text":"Welcome"}]}"""
+            };
+        }
+
+        public CueMoveResult MoveBy(int delta)
+        {
+            Calls.Add("move:" + delta);
+            return CueMoveResult.Success("Highlighted Welcome.", true, Snapshot().Items[1]);
+        }
+
+        public CueMoveResult GoTo(double? order, int? index)
+        {
+            Calls.Add(order is double value
+                ? "goto:order:" + value
+                : "goto:index:" + index);
+            return CueMoveResult.Success("Highlighted Welcome.", true, Snapshot().Items[1]);
+        }
+
+        public CueRunResult RunCurrent()
+        {
+            Calls.Add("run");
+            return CueRunResult.StartedNow("Running Main steps for Welcome.", "Main", Snapshot().Items[1]);
+        }
+
+        public CueLoadResult Load(string? path, string? content)
+        {
+            Calls.Add(path is null ? "load:content" : "load:path");
+            return CueLoadResult.Success("Loaded.", "Show", 1);
+        }
+
+        public CueFlagResult SetAutoAdvance(bool enabled)
+        {
+            Calls.Add("auto:" + enabled);
+            return new CueFlagResult { Ok = true, Enabled = enabled, Message = enabled ? "on" : "off" };
+        }
+    }
+}

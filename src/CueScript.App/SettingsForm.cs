@@ -28,6 +28,9 @@ internal sealed partial class SettingsForm : Form
     private readonly TextBox _mixerIpBox;
     private readonly ComboBox _themeBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
     private readonly CheckBox _autoAdvanceBox = new() { Text = "Auto-advance by time", AutoSize = true };
+    private readonly CheckBox _mcpEnabledBox = new() { Text = "Enabled", AutoSize = false };
+    private readonly NumericUpDown _mcpPortBox = new() { Minimum = 1, Maximum = 65535, Width = 80 };
+    private readonly TextBox _mcpTokenBox = new() { UseSystemPasswordChar = true, Width = 180 };
     private CheckBox _nameRecordingsBox = new();
     private TextBox _recordingFormatBox = new();
     private ToolTip tip0 = new();
@@ -55,7 +58,7 @@ internal sealed partial class SettingsForm : Form
 
         Text = "CueScript settings";
         Width = 1100;
-        Height = 760;
+        Height = 800;
         MinimumSize = new Size(900, 600);
         StartPosition = FormStartPosition.CenterParent;
         Font = new Font("Segoe UI", 10.5F);
@@ -116,10 +119,21 @@ internal sealed partial class SettingsForm : Form
 
         _autoAdvanceBox.Checked = current.AutoAdvanceByTime;
         _autoAdvanceBox.AutoSize = true;
+        _mcpEnabledBox.Checked = current.McpEnabled;
+        _mcpEnabledBox.AutoSize = false;
+        _mcpPortBox.Value = current.McpPort is >= 1 and <= 65535 ? current.McpPort : AppConfig.DefaultMcpPort;
+        _mcpPortBox.Width = 80;
+        _mcpTokenBox.Text = current.McpToken ?? string.Empty;
+        _mcpTokenBox.UseSystemPasswordChar = true;
+        _mcpTokenBox.PlaceholderText = "Optional bearer token";
+        _mcpTokenBox.Width = 180;
 
         // ---- Top: one card with two rows ----
         urlLabel.Text = "Web page URL (optional):";
         var pageLabel2 = SettingsUi.FieldLabel("Auto-advance:");
+        var mcpLabel = SettingsUi.FieldLabel("MCP:");
+        var mcpPortLabel = SettingsUi.FieldLabel("Port:");
+        var mcpTokenLabel = SettingsUi.FieldLabel("Token:");
         _urlBox.PlaceholderText = "Leave blank for no web page";
         _nameRecordingsBox = _nameRecordingsBox ?? new CheckBox();
         _nameRecordingsBox.Text = "Name recordings after item";
@@ -135,14 +149,15 @@ internal sealed partial class SettingsForm : Form
         _obsPortBox.Width = 80;
         _delayBox.Width = 70;
 
-        // Manual three-row layout (label + control positions computed on resize).
+        // Manual four-row layout (label + control positions computed on resize).
         var topCard = new SettingsCard(null) { MinimumSize = new Size(0, 100) };
         var area = topCard.Body;
         var canvas = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
         area.Controls.Add(canvas);
 
         foreach (var c in new Control[] { urlLabel, _urlBox, pageLabel2, _autoAdvanceBox, hostLabel, _obsHostBox, portLabel, _obsPortBox,
-                     passwordLabel, _obsPasswordBox, testButton, delayLabel, _delayBox, themeLabel, _themeBox, _nameRecordingsBox, _recordingFormatBox })
+                     passwordLabel, _obsPasswordBox, testButton, delayLabel, _delayBox, themeLabel, _themeBox, _nameRecordingsBox, _recordingFormatBox,
+                     mcpLabel, _mcpEnabledBox, mcpPortLabel, _mcpPortBox, mcpTokenLabel, _mcpTokenBox })
         {
             c.Dock = DockStyle.None;
             c.Anchor = AnchorStyles.Top | AnchorStyles.Left;
@@ -171,7 +186,7 @@ internal sealed partial class SettingsForm : Form
         void LayoutTop()
         {
             var w = canvas.ClientSize.Width;
-            var rowH = Math.Max(30, canvas.ClientSize.Height / 3);
+            var rowH = Math.Max(28, canvas.ClientSize.Height / 4);
             const int gap = 8;
             const int group = 24;
 
@@ -215,14 +230,32 @@ internal sealed partial class SettingsForm : Form
             PlaceBox(_nameRecordingsBox, x, r2, rowH, checkW);
             x = _nameRecordingsBox.Right + gap;
             PlaceBox(_recordingFormatBox, x, r2, rowH, Math.Max(120, Math.Min(_recordingFormatBox.Width, w - x)));
+
+            // Row 3: loopback MCP server. The token is never written to the log.
+            var r3 = rowH * 3;
+            PlaceLabel(mcpLabel, 0, r3, rowH);
+            x = mcpLabel.Right + gap;
+            var mcpCheckW = TextRenderer.MeasureText(_mcpEnabledBox.Text, _mcpEnabledBox.Font).Width + 28;
+            PlaceBox(_mcpEnabledBox, x, r3, rowH, mcpCheckW);
+            x = _mcpEnabledBox.Right + group;
+            PlaceLabel(mcpPortLabel, x, r3, rowH);
+            x = mcpPortLabel.Right + gap;
+            PlaceBox(_mcpPortBox, x, r3, rowH, _mcpPortBox.Width);
+            x = _mcpPortBox.Right + group;
+            PlaceLabel(mcpTokenLabel, x, r3, rowH);
+            x = mcpTokenLabel.Right + gap;
+            PlaceBox(_mcpTokenBox, x, r3, rowH, Math.Max(140, Math.Min(240, w - x)));
         }
 
         canvas.Resize += (_, _) => LayoutTop();
         canvas.HandleCreated += (_, _) => LayoutTop();
         tip0 = new ToolTip { AutoPopDelay = 30000, InitialDelay = 300 };
         tip0.SetToolTip(_recordingFormatBox, "Recording name format. Tokens: {date} yyyy-MM-dd, {time} HHmm, {item}, {option} Main/Alt, {trigger}.");
+        tip0.SetToolTip(_mcpEnabledBox, "Listen on http://127.0.0.1:<port>/mcp so an assistant can read and drive the cue list. Off by default.");
+        tip0.SetToolTip(_mcpPortBox, "Loopback port. The URL is http://127.0.0.1:<port>/mcp.");
+        tip0.SetToolTip(_mcpTokenBox, "Optional. When set, clients must send Authorization: Bearer and this value. It is saved in config.json and is never written to the log. CueScript.exe --mcp-stdio reads it from that file.");
 
-        var top = new Panel { Dock = DockStyle.Top, Height = 156, Padding = new Padding(12, 8, 12, 4) };
+        var top = new Panel { Dock = DockStyle.Top, Height = 208, Padding = new Padding(12, 8, 12, 4) };
         top.Controls.Add(topCard);
 
         // ---- Help line with ? tooltip ----
@@ -781,7 +814,10 @@ internal sealed partial class SettingsForm : Form
             Theme = _themeBox.SelectedIndex == 1 ? "light" : "dark",
             Window = _original.Window,
             NameRecordings = _nameRecordingsBox.Checked,
-            RecordingNameFormat = string.IsNullOrWhiteSpace(_recordingFormatBox.Text) ? RecordingNaming.DefaultFormat : _recordingFormatBox.Text.Trim()
+            RecordingNameFormat = string.IsNullOrWhiteSpace(_recordingFormatBox.Text) ? RecordingNaming.DefaultFormat : _recordingFormatBox.Text.Trim(),
+            McpEnabled = _mcpEnabledBox.Checked,
+            McpPort = (int)_mcpPortBox.Value,
+            McpToken = string.IsNullOrWhiteSpace(_mcpTokenBox.Text) ? null : _mcpTokenBox.Text.Trim()
         };
         DialogResult = DialogResult.OK;
         Close();

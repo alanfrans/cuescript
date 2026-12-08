@@ -15,6 +15,12 @@ public sealed class CueItem
     /// <summary>Clock time and optional duration, shown on the card. Null when the cue has neither.</summary>
     public string? TimeLabel { get; init; }
 
+    /// <summary>Clock time as displayed, without the duration. Null when the cue has no time.</summary>
+    public string? Time { get; init; }
+
+    /// <summary>Duration as displayed. Null when the cue has no duration.</summary>
+    public string? Duration { get; init; }
+
     /// <summary>Instant used by auto-advance. Null when the cue has no clock time.</summary>
     public DateTimeOffset? Scheduled { get; init; }
 
@@ -177,12 +183,13 @@ public static class CueListParser
                     durationLabel = durationDisplay;
                 }
 
-                var label = CombineLabel(timeLabel, durationLabel);
                 pending.Add(new PendingCue(
                     fileIndex,
                     raw.Order,
                     raw.Text.Trim(),
-                    label,
+                    timeLabel,
+                    durationLabel,
+                    CombineLabel(timeLabel, durationLabel),
                     scheduled,
                     CloneSteps(raw.Steps),
                     CloneSteps(raw.AltSteps)));
@@ -202,6 +209,8 @@ public static class CueListParser
                 {
                     Text = item.Text,
                     Order = item.Order ?? item.FileIndex + 1,
+                    Time = item.Time,
+                    Duration = item.Duration,
                     TimeLabel = item.TimeLabel,
                     Scheduled = item.Scheduled,
                     Steps = item.Steps,
@@ -256,6 +265,8 @@ public static class CueListParser
         int FileIndex,
         double? Order,
         string Text,
+        string? Time,
+        string? Duration,
         string? TimeLabel,
         DateTimeOffset? Scheduled,
         List<ActionStep>? Steps,

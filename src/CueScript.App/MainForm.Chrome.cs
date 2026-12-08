@@ -313,28 +313,7 @@ internal sealed class BufferedListBox : ListBox
 
 internal sealed partial class MainForm
 {
-    private void RunNow()
-    {
-        var line = _session.RunNow(DateTime.UtcNow);
-        _lineList.Invalidate();
-        if (line is null)
-        {
-            SetStatus("Nothing selected. Click a line first.");
-            return;
-        }
-
-        var option = line.SelectedOption;
-        var hasSteps = option == LineOption.Alt ? line.HasAlt : line.HasAction;
-        if (hasSteps)
-        {
-            SetStatus($"Run now ({option}): {line.Text}");
-            _ = RunCommittedAsync(line, option);
-        }
-        else
-        {
-            SetStatus($"Run now ({option}): {line.Text} — no action");
-        }
-    }
+    private void RunNow() => RunForMcp();
 }
 
 internal sealed partial class MainForm

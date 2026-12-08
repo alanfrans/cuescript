@@ -185,6 +185,65 @@ The left rail has **Cues**, **Web page**, **Log**, and **Settings**. **Web page*
 
 `CueScript.exe --render-screens <folder>` writes PNG screenshots of the main window and dialogs using sample data (a development aid).
 
+## MCP
+
+CueScript can expose the running cue list to an assistant over the Model Context Protocol. The server is off until you turn it on. It listens only on `127.0.0.1`, checks the `Origin` header, and can require a bearer token. Passwords, camera logins, the mixer IP, and the token itself are not returned by any tool.
+
+In **Settings**, tick **MCP → Enabled**, set the port (default **8765**), and leave the token blank unless you want clients to send `Authorization: Bearer`. The token is stored in `config.json` with the other settings and is never written to the on-screen log. Save settings, and the log should say the server is listening. If the log says the server did not start, the port is in use or the loopback prefix was refused; the rest of CueScript keeps running. The HTTP endpoint is:
+
+```text
+http://127.0.0.1:8765/mcp
+```
+
+POST a JSON-RPC 2.0 message and the response is JSON. GET returns 405. The server speaks protocol versions `2025-06-18`, `2025-03-26`, and `2024-11-05`.
+
+```json
+{
+  "mcpEnabled": true,
+  "mcpPort": 8765,
+  "mcpToken": ""
+}
+```
+
+A missing or empty `mcpToken` means no auth. A non-empty token is required on every request.
+
+Highlighting and running steps are separate, the same as the window. `next_item`, `previous_item`, and `go_to_item` move the highlight (arrow keys or a click) and land on Main. Steps run after the highlight delay, or immediately when you call `run_current_steps` (Enter).
+
+### Claude Desktop
+
+Claude Desktop launches a command and speaks MCP on that process's stdin and stdout. CueScript's window is already running; the extra process is only a bridge. It reads the port and token from `config.json` and forwards each line to the HTTP endpoint. Start CueScript and leave MCP enabled before the client connects. If the app is not running, the bridge returns a JSON-RPC error that says so.
+
+`claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "cuescript": {
+      "command": "C:\\path\\to\\CueScript.exe",
+      "args": ["--mcp-stdio"]
+    }
+  }
+}
+```
+
+`--mcp-stdio` does not open the window. Stdout is only JSON-RPC lines. The token stays in `config.json`; it is not put in the client config and it is not written to stdout.
+
+### Tools
+
+| Tool | What it does |
+| --- | --- |
+| `get_status` | Loaded file, title, current index, cue count, delay, auto-advance, and whether OBS is connected. Camera and mixer state is only "configured" or not. |
+| `list_items` | Every on-screen row, including Begin and End. Index, order, text, time, duration, and whether Main or Alt steps will run. |
+| `get_current_item` | The highlighted row. |
+| `next_item` | Highlight the next row (Down). Does not run steps immediately. |
+| `previous_item` | Highlight the previous row (Up). Does not run steps immediately. |
+| `go_to_item` | Highlight by `order` (the number from the file) or `index` (0-based, Begin is 0). Pass one of them. |
+| `run_current_steps` | Run the highlighted row now (Enter), Main or Alt, whichever is selected. |
+| `load_cue_list` | Load a file `path`, or inline `content` (JSON or one cue per line). |
+| `set_auto_advance` | Turn auto-advance by time on or off. |
+
+`resources/list` and `resources/read` expose the loaded cue list at `cuescript://cuelist`. That JSON is the cue list only (no Begin or End). Inline script text and Open-step arguments are left out.
+
 ## Building
 
 Requires the .NET 8 SDK. Product projects use only the BCL and Windows Forms (no third-party packages). The test project uses xUnit, which is dev-only.

@@ -66,4 +66,32 @@ public class AppConfigTests
         Assert.True(reloaded.Triggers[0].FirstOfSeries);
         Assert.False(reloaded.Triggers[1].FirstOfSeries);
     }
+
+    [Fact]
+    public void Mcp_settings_default_off_and_round_trip()
+    {
+        var defaults = AppConfig.LoadFromJson("{}");
+        Assert.False(defaults.McpEnabled);
+        Assert.Equal(AppConfig.DefaultMcpPort, defaults.McpPort);
+        Assert.Null(defaults.McpToken);
+
+        var saved = AppConfig.LoadFromJson("""
+            {
+              "mcpEnabled": true,
+              "mcpPort": 9001,
+              "mcpToken": " secret-token "
+            }
+            """);
+        Assert.True(saved.McpEnabled);
+        Assert.Equal(9001, saved.McpPort);
+        Assert.Equal("secret-token", saved.McpToken);
+        var json = saved.ToJson();
+        Assert.Contains("\"mcpEnabled\": true", json, StringComparison.Ordinal);
+        Assert.Contains("\"mcpPort\": 9001", json, StringComparison.Ordinal);
+        Assert.Contains("\"mcpToken\": \"secret-token\"", json, StringComparison.Ordinal);
+
+        var badPort = AppConfig.LoadFromJson("""{ "mcpPort": 999999 }""");
+        Assert.Equal(AppConfig.DefaultMcpPort, badPort.McpPort);
+        Assert.False(badPort.McpEnabled);
+    }
 }
