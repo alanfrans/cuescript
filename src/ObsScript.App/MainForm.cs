@@ -2,16 +2,20 @@ using ObsScript;
 
 namespace ObsScript.App;
 
-internal sealed class MainForm : Form
+internal sealed partial class MainForm : Form
 {
     private static readonly Color CurrentColor = Color.FromArgb(186, 232, 186);
+    private static readonly Color AltCurrentColor = Color.FromArgb(168, 214, 236);
     private static readonly Color VisitedColor = Color.FromArgb(220, 220, 220);
     private static readonly Color IdleColor = Color.White;
     private static readonly Color CurrentText = Color.FromArgb(20, 50, 20);
     private static readonly Color IdleText = Color.FromArgb(30, 30, 30);
+    private const int AltCellWidth = 92;
+    private const int AltCellPadding = 8;
 
     private readonly ServiceSession _session = new();
     private readonly PowerShellScriptRunner _runner = new();
+    private readonly ObsClient _obs = new();
     private readonly System.Windows.Forms.Timer _tickTimer;
     private readonly string _applicationDirectory;
 
@@ -19,10 +23,24 @@ internal sealed class MainForm : Form
     private BulletinDocument? _bulletin;
     private bool _syncingSelection;
 
+    private readonly Font _bookendFont;
+    private readonly Font _cardFont;
+    private readonly Font _cardBookendFont;
+    private readonly Font _badgeFont;
+    private readonly TitleBar _titleBar;
+    private readonly NavRail _nav;
+    private readonly Panel _servicePage;
+    private readonly Panel _logPage;
+    private readonly BulletinView _bulletinView;
+    private RecordingRenamer? _renamer;
+    private readonly HashSet<ServiceLine> _running = new();
+    private readonly System.Windows.Forms.Timer _animTimer;
+    private NavPage _page = NavPage.Service;
+    private Rectangle _normalBounds;
     private readonly Label _titleLabel;
     private readonly Label _sourceLabel;
     private readonly NumericUpDown _delayBox;
-    private readonly ListBox _lineList;
+    private readonly BufferedListBox _lineList;
     private readonly TextBox _logBox;
     private readonly StatusStrip _status;
     private readonly ToolStripStatusLabel _statusLabel;
@@ -30,15 +48,23 @@ internal sealed class MainForm : Form
     public MainForm()
     {
         _applicationDirectory = AppContext.BaseDirectory;
+        _config = AppConfig.LoadOrDefault(_applicationDirectory);
+        Theme.Current = _config.IsLightTheme ? Theme.Light : Theme.Dark;
 
         Text = "obsscript";
-        Width = 980;
-        Height = 760;
-        MinimumSize = new Size(720, 520);
+        Width = 1100;
+        Height = 720;
+        MinimumSize = new Size(820, 560);
+        FormBorderStyle = FormBorderStyle.None;
+        DoubleBuffered = true;
         StartPosition = FormStartPosition.CenterScreen;
-        Font = new Font("Segoe UI", 11F);
+        Font = Theme.UiFont(11F);
+        _bookendFont = new Font(Font, FontStyle.Italic);
+        _cardFont = Theme.UiFont(16F);
+        _cardBookendFont = new Font(_cardFont, FontStyle.Italic);
+        _badgeFont = Theme.UiFont(11F, FontStyle.Bold);
         KeyPreview = true;
-        BackColor = Color.FromArgb(243, 241, 236);
+        BackColor = Theme.Current.Background;
 
         _titleLabel = new Label
         {
@@ -63,6 +89,7 @@ internal sealed class MainForm : Form
         {
             AutoSize = true,
             Text = "Delay (seconds):",
+            Tag = "muted",
             TextAlign = ContentAlignment.MiddleRight,
             Anchor = AnchorStyles.Right
         };
@@ -83,7 +110,6 @@ internal sealed class MainForm : Form
         };
 
         var reloadButton = NewButton("Reload", (_, _) => _ = ReloadAsync());
-        var settingsButton = NewButton("Settings", (_, _) => OpenSettings());
         var loadFileButton = NewButton("Load file", (_, _) => LoadFromFile());
         var pasteButton = NewButton("Paste text", (_, _) => PasteText());
 
@@ -106,8 +132,6 @@ internal sealed class MainForm : Form
         header.Controls.Add(_titleLabel, 0, 0);
         header.Controls.Add(delayCaption, 1, 0);
         header.Controls.Add(_delayBox, 2, 0);
-        header.Controls.Add(reloadButton, 3, 0);
-        header.Controls.Add(settingsButton, 4, 0);
         var extraButtons = new FlowLayoutPanel
         {
             AutoSize = true,
@@ -116,25 +140,28 @@ internal sealed class MainForm : Form
             FlowDirection = FlowDirection.LeftToRight,
             Padding = new Padding(0)
         };
+        extraButtons.Controls.Add(reloadButton);
         extraButtons.Controls.Add(loadFileButton);
         extraButtons.Controls.Add(pasteButton);
         header.Controls.Add(extraButtons, 5, 0);
         header.Controls.Add(_sourceLabel, 0, 1);
         header.SetColumnSpan(_sourceLabel, 6);
 
-        _lineList = new ListBox
+        _lineList = new BufferedListBox
         {
             Dock = DockStyle.Fill,
             DrawMode = DrawMode.OwnerDrawFixed,
             IntegralHeight = false,
-            Font = new Font("Segoe UI", 14F),
-            BorderStyle = BorderStyle.FixedSingle,
-            BackColor = Color.White
+            Font = _cardFont,
+            BorderStyle = BorderStyle.None,
+            BackColor = Theme.Current.Background
         };
-        _lineList.ItemHeight = 40;
+        _lineList.ItemHeight = 68;
         _lineList.DrawItem += LineListOnDrawItem;
         _lineList.SelectedIndexChanged += LineListOnSelectedIndexChanged;
         _lineList.KeyDown += LineListOnKeyDown;
+        _lineList.MouseDown += LineListOnMouseDown;
+        _lineList.DoubleClick += (_, _) => RunNow();
 
         _logBox = new TextBox
         {
@@ -142,17 +169,9 @@ internal sealed class MainForm : Form
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
-            BorderStyle = BorderStyle.FixedSingle,
-            Font = new Font("Consolas", 9.5F),
-            BackColor = Color.FromArgb(250, 249, 246)
-        };
-
-        var split = new SplitContainer
-        {
-            Dock = DockStyle.Fill,
-            Orientation = Orientation.Horizontal,
-            BackColor = Color.FromArgb(230, 226, 217),
-            SplitterWidth = 8
+            Font = new Font("Consolas", 10F),
+            BorderStyle = BorderStyle.None,
+            BackColor = Theme.Current.Surface
         };
 
         var listHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 4, 12, 4) };
@@ -168,8 +187,6 @@ internal sealed class MainForm : Form
         logHost.Controls.Add(_logBox);
         logHost.Controls.Add(logLabel);
 
-        split.Panel1.Controls.Add(listHost);
-        split.Panel2.Controls.Add(logHost);
 
         _statusLabel = new ToolStripStatusLabel
         {
@@ -177,42 +194,93 @@ internal sealed class MainForm : Form
             TextAlign = ContentAlignment.MiddleLeft,
             Text = "Ready"
         };
-        _status = new StatusStrip { SizingGrip = false };
+        _status = new StatusStrip { SizingGrip = false, BackColor = Theme.Current.Background };
         _status.Items.Add(_statusLabel);
 
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             RowCount = 3,
-            ColumnCount = 1
+            ColumnCount = 1,
+            Padding = new Padding(6)
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.Controls.Add(header, 0, 0);
-        root.Controls.Add(split, 0, 1);
+        root.Controls.Add(listHost, 0, 1);
         root.Controls.Add(_status, 0, 2);
-        Controls.Add(root);
+        _servicePage = root;
 
+        var logPageLayout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 1, ColumnCount = 1, Padding = new Padding(6) };
+        logPageLayout.Controls.Add(logHost, 0, 0);
+        _logPage = logPageLayout;
+        _logPage.Visible = false;
+
+        _bulletinView = new BulletinView { Visible = false };
+
+        _nav = new NavRail();
+        _nav.PageChosen += (_, page) => ShowPage(page);
+
+        _titleBar = new TitleBar(this);
+
+        var content = new Panel { Dock = DockStyle.Fill };
+        content.Controls.Add(_servicePage);
+        content.Controls.Add(_logPage);
+        content.Controls.Add(_bulletinView);
+        content.Controls.Add(_nav);
+
+        Controls.Add(content);
+        Controls.Add(_titleBar);
+        ApplyThemeToMain();
+
+        _animTimer = new System.Windows.Forms.Timer { Interval = 50 };
+        _animTimer.Tick += (_, _) => AnimateCurrentCard();
         _tickTimer = new System.Windows.Forms.Timer { Interval = 100 };
         _tickTimer.Tick += (_, _) => OnTick();
 
         Load += async (_, _) =>
         {
-            split.SplitterDistance = Math.Max(360, (int)(ClientSize.Height * 0.68));
             LoadConfig();
+            RestoreWindowPlacement();
+            ApplyThemeToMain();
+            _renamer = new RecordingRenamer(_obs, () => _config, CurrentRecordingItem, LogSafe2);
+            ServiceEnvironment.LastRecording = () => _renamer?.LastRecordingPath;
+            _ = ConnectObsForEventsAsync();
             _tickTimer.Start();
-            await ReloadAsync();
+            _animTimer.Start();
+            if (DemoMode)
+            {
+                LoadDemoBulletin();
+            }
+            else
+            {
+                await ReloadAsync();
+            }
         };
 
-        FormClosed += (_, _) => _tickTimer.Stop();
+        FormClosing += (_, _) =>
+        {
+            if (!DemoMode)
+            {
+                SaveWindowPlacement();
+            }
+        };
+        FormClosed += async (_, _) =>
+        {
+            _tickTimer.Stop();
+            _animTimer.Stop();
+            await _obs.DisposeAsync();
+        };
         KeyDown += MainFormOnKeyDown;
     }
 
     private static Button NewButton(string text, EventHandler onClick)
     {
-        var button = new Button
+        var button = new FlatButton
         {
+            Width = 104,
+            Height = 36,
             Text = text,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -229,6 +297,7 @@ internal sealed class MainForm : Form
         _config = AppConfig.LoadOrDefault(_applicationDirectory);
         _delayBox.Value = Math.Clamp(_config.DelaySeconds, (int)_delayBox.Minimum, (int)_delayBox.Maximum);
         _session.Delay = _config.Delay;
+        _obs.Configure(_config.Obs);
         Log($"Config loaded from {_config.LoadedFromPath ?? "built-in defaults"}.");
     }
 
@@ -278,7 +347,7 @@ internal sealed class MainForm : Form
     private void ApplyBulletin(BulletinDocument bulletin)
     {
         _bulletin = bulletin;
-        _session.LoadLines(bulletin.Lines, _config.Triggers);
+        _session.LoadLines(bulletin.Lines, _config.Triggers, includeBookends: true, _config.Begin, _config.End);
         _titleLabel.Text = string.IsNullOrWhiteSpace(bulletin.DateLabel)
             ? bulletin.Title
             : bulletin.Title;
@@ -341,7 +410,7 @@ internal sealed class MainForm : Form
 
     private void OpenSettings()
     {
-        using var dialog = new SettingsForm(_config);
+        using var dialog = new SettingsForm(_config, _obs);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -350,7 +419,8 @@ internal sealed class MainForm : Form
         _config = dialog.Result;
         _delayBox.Value = Math.Clamp(_config.DelaySeconds, (int)_delayBox.Minimum, (int)_delayBox.Maximum);
         _session.Delay = _config.Delay;
-        _session.ApplyTriggers(_config.Triggers);
+        _session.ApplyTriggers(_config.Triggers, _config.Begin, _config.End);
+        _obs.Configure(_config.Obs);
         SaveConfig();
         RefreshLineList();
     }
@@ -395,23 +465,31 @@ internal sealed class MainForm : Form
         UpdateCurrentStatus();
     }
 
-    private void MainFormOnKeyDown(object? sender, KeyEventArgs e)
+    private void MainFormOnKeyDown(object? sender, KeyEventArgs e) => HandleListKeys(e);
+
+    private void LineListOnKeyDown(object? sender, KeyEventArgs e) => HandleListKeys(e);
+
+    private void HandleListKeys(KeyEventArgs e)
     {
+        if (e.KeyCode == Keys.Enter && _page == NavPage.Service)
+        {
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            RunNow();
+            return;
+        }
+
         if (e.KeyCode is Keys.Up or Keys.Down)
         {
             e.Handled = true;
             e.SuppressKeyPress = true;
             MoveHighlight(e.KeyCode == Keys.Down ? 1 : -1);
         }
-    }
-
-    private void LineListOnKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.KeyCode is Keys.Up or Keys.Down)
+        else if (e.KeyCode is Keys.Left or Keys.Right)
         {
             e.Handled = true;
             e.SuppressKeyPress = true;
-            MoveHighlight(e.KeyCode == Keys.Down ? 1 : -1);
+            MoveOption(e.KeyCode == Keys.Right ? 1 : -1);
         }
     }
 
@@ -441,6 +519,53 @@ internal sealed class MainForm : Form
         UpdateCurrentStatus();
     }
 
+    private void MoveOption(int delta)
+    {
+        if (!_session.MoveOption(delta, DateTime.UtcNow))
+        {
+            return;
+        }
+
+        _lineList.Invalidate();
+        UpdateCurrentStatus();
+    }
+
+    private void LineListOnMouseDown(object? sender, MouseEventArgs e)
+    {
+        var index = _lineList.IndexFromPoint(e.Location);
+        if (index < 0 || index >= _session.Lines.Count)
+        {
+            return;
+        }
+
+        var option = LineOption.Main;
+        if (_session.Lines[index].HasAlt && IsInAltCell(_lineList.GetItemRectangle(index), e.X))
+        {
+            option = LineOption.Alt;
+        }
+
+        _syncingSelection = true;
+        try
+        {
+            _session.Select(index, option, DateTime.UtcNow);
+            _lineList.SelectedIndex = index;
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
+
+        _lineList.Invalidate();
+        UpdateCurrentStatus();
+    }
+
+    private static bool IsInAltCell(Rectangle bounds, int x)
+    {
+        var card = Rectangle.Inflate(bounds, -6, 0);
+        var altRight = card.Right - 14;
+        return x >= altRight - AltCellWidth - 6 && x < altRight + 6;
+    }
+
     private void OnTick()
     {
         var now = DateTime.UtcNow;
@@ -450,22 +575,34 @@ internal sealed class MainForm : Form
             var line = _session.CurrentLine;
             if (line is not null)
             {
-                if (line.HasScript)
+                var option = line.SelectedOption;
+                if (option == LineOption.Alt)
                 {
-                    SetStatus($"Running script for: {line.Text}");
-                    var configDir = Path.GetDirectoryName(_config.LoadedFromPath) ?? _applicationDirectory;
-                    _ = _runner.RunAsync(line, _applicationDirectory, configDir, message =>
+                    if (line.HasAlt)
                     {
-                        if (IsHandleCreated && !IsDisposed)
-                        {
-                            BeginInvoke(() => Log(message));
-                        }
-                    });
+                        SetStatus($"Running Alt for: {line.Text}");
+                        _ = RunCommittedAsync(line, LineOption.Alt);
+                    }
+                    else
+                    {
+                        SetStatus("Committed Alt (no action): " + line.Text);
+                        Log("No Alt action for this line; marked visited.");
+                    }
+                }
+                else if (line.HasAction)
+                {
+                    SetStatus($"Running action for: {line.Text}");
+                    _ = RunCommittedAsync(line, LineOption.Main);
+                }
+                else if (line.ScriptSuppressed)
+                {
+                    SetStatus("Committed (grouped, no action): " + line.Text);
+                    Log($"First of series: skipped later “{line.Trigger!.Word}” line; marked visited.");
                 }
                 else
                 {
-                    SetStatus("Committed (no script): " + line.Text);
-                    Log("No script for this line; marked visited.");
+                    SetStatus("Committed (no action): " + line.Text);
+                    Log("No action for this line; marked visited.");
                 }
             }
         }
@@ -475,7 +612,7 @@ internal sealed class MainForm : Form
             var seconds = Math.Ceiling(remaining.TotalSeconds);
             SetStatus(seconds <= 0
                 ? "Committing…"
-                : $"Holding “{TrimForStatus(pending.Text)}” — script in {seconds:0}s");
+                : $"Holding {OptionLabel(pending)} — action in {seconds:0}s");
             _lineList.Invalidate();
         }
     }
@@ -488,77 +625,249 @@ internal sealed class MainForm : Form
             return;
         }
 
-        var script = line.HasScript ? $"trigger “{line.Trigger!.Word}”" : "no script";
+        string script;
+        if (line.SelectedOption == LineOption.Alt)
+        {
+            script = line.HasAlt
+                ? $"Alt of “{line.Trigger!.Word}”"
+                : "Alt (no script)";
+        }
+        else if (line.HasAction)
+        {
+            script = DescribeAction(line);
+        }
+        else if (line.ScriptSuppressed)
+        {
+            script = $"“{line.Trigger!.Word}” grouped — no action";
+        }
+        else
+        {
+            script = "no action";
+        }
+
         SetStatus($"Current: {line.Text}  ({script})");
     }
 
+    private static Rectangle AltRect(Rectangle b) =>
+        new(b.Right - 14 - AltCellWidth, b.Y + 14, AltCellWidth, b.Height - 28);
+
     private void LineListOnDrawItem(object? sender, DrawItemEventArgs e)
     {
-        e.DrawBackground();
+        var theme = Theme.Current;
+        var g = e.Graphics;
+        using (var bg = new SolidBrush(theme.Background))
+        {
+            g.FillRectangle(bg, e.Bounds);
+        }
+
         if (e.Index < 0 || e.Index >= _session.Lines.Count)
         {
             return;
         }
 
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         var line = _session.Lines[e.Index];
-        Color back;
-        Color fore = IdleText;
+        var scale = DeviceDpi / 96f;
+        var card = new RectangleF(e.Bounds.X + 6, e.Bounds.Y + 5, e.Bounds.Width - 12, e.Bounds.Height - 10);
+        var radius = 14 * scale;
+        var altSelected = line.IsCurrent && line.SelectedOption == LineOption.Alt;
+        var mainSelected = line.IsCurrent && !altSelected;
+        var pulse = (Math.Sin(Environment.TickCount64 / 450.0) + 1) / 2; // 0..1
+
+        Color fill = line.IsVisited ? theme.CardVisited : theme.Card;
+        Color border = theme.CardBorder;
+        Color text = line.IsVisited ? theme.VisitedText : theme.Text;
+        if (line.IsBookend && !line.IsCurrent)
+        {
+            fill = Theme.Blend(theme.Background, theme.Card, 0.35);
+            text = theme.MutedText;
+        }
+
         if (line.IsCurrent)
         {
-            back = CurrentColor;
-            fore = CurrentText;
-        }
-        else if (line.IsVisited)
-        {
-            back = VisitedColor;
-        }
-        else
-        {
-            back = IdleColor;
+            var glow = altSelected ? theme.AccentAlt : theme.Accent;
+            fill = Theme.Blend(theme.Card, glow, theme.IsDark ? 0.16 : 0.12);
+            border = Theme.Blend(glow, Color.White, theme.IsDark ? 0.0 : 0.0);
+            text = theme.Text;
+            // Soft glow: a few widening translucent strokes, pulsing slowly.
+            for (var i = 4; i >= 1; i--)
+            {
+                var alpha = (int)((10 + 16 * pulse) * (5 - i) / 4.0);
+                using var glowPen = new Pen(Theme.WithAlpha(glow, alpha), i * 2.4f * scale);
+                using var glowPath = Theme.RoundedRect(card, radius);
+                g.DrawPath(glowPen, glowPath);
+            }
         }
 
-        using var backBrush = new SolidBrush(back);
-        e.Graphics.FillRectangle(backBrush, e.Bounds);
-
-        var textRect = new Rectangle(e.Bounds.X + 12, e.Bounds.Y, e.Bounds.Width - 90, e.Bounds.Height);
-        TextRenderer.DrawText(
-            e.Graphics,
-            line.Text,
-            _lineList.Font,
-            textRect,
-            fore,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-
-        string? right = null;
-        if (line.ShowCount)
+        using (var cardPath = Theme.RoundedRect(card, radius))
         {
-            right = "×" + line.RunCount;
+            using var brush = new SolidBrush(fill);
+            g.FillPath(brush, cardPath);
+            using var pen = new Pen(border, line.IsCurrent ? 1.8f * scale : 1f);
+            g.DrawPath(pen, cardPath);
         }
-        else if (line.IsCurrent && _session.IsPendingCommit)
+
+        if (line.IsCurrent)
+        {
+            var accent = altSelected ? theme.AccentAlt : theme.Accent;
+            var strip = new RectangleF(card.X + 1, card.Y + card.Height * 0.2f, 5 * scale, card.Height * 0.6f);
+            using var stripPath = Theme.RoundedRect(strip, 2.5f * scale);
+            using var stripBrush = new SolidBrush(accent);
+            g.FillPath(stripBrush, stripPath);
+        }
+
+        var bounds = Rectangle.Round(card);
+        var right = bounds.Right - 14;
+        Rectangle altRect = Rectangle.Empty;
+        if (line.HasAlt)
+        {
+            altRect = new Rectangle(right - AltCellWidth, bounds.Y + 12, AltCellWidth, bounds.Height - 24);
+            right = altRect.X - 10;
+            var altFill = altSelected ? theme.AccentAlt : (line.AltVisited ? theme.CardVisited : theme.Button);
+            var altText = altSelected ? theme.AccentText : theme.MutedText;
+            using var altPath = Theme.RoundedRect(altRect, altRect.Height / 2f);
+            using var altBrush = new SolidBrush(altFill);
+            g.FillPath(altBrush, altPath);
+            if (!altSelected)
+            {
+                using var altPen = new Pen(theme.CardBorder);
+                g.DrawPath(altPen, altPath);
+            }
+
+            TextRenderer.DrawText(g, AltBadge(line), _badgeFont, altRect, altText,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+
+        // Status indicator: dwell ring, spinner while steps run, or a check once they have run.
+        var indicator = new Rectangle(right - 40, bounds.Y + (bounds.Height - 40) / 2, 40, 40);
+        var pending = line.IsCurrent && _session.IsPendingCommit;
+        var option = line.SelectedOption;
+        bool running;
+        lock (_running)
+        {
+            running = _running.Contains(line);
+        }
+        if (pending)
+        {
+            DrawDwellRing(g, indicator, line, option, theme, altSelected);
+            right = indicator.X - 8;
+        }
+        else if (running)
+        {
+            DrawSpinner(g, indicator, altSelected ? theme.AccentAlt : theme.Accent);
+            right = indicator.X - 8;
+        }
+        else if (line.IsCurrent && _session.CurrentIsLastRun)
+        {
+            DrawCheck(g, indicator, altSelected ? theme.AccentAlt : theme.Accent);
+            right = indicator.X - 8;
+        }
+        else if (line.RunCount > 0 || line.AltRunCount > 0)
+        {
+            DrawCheck(g, indicator, line.IsCurrent ? (altSelected ? theme.AccentAlt : theme.Accent) : theme.MutedText);
+            right = indicator.X - 8;
+        }
+
+        var badge = MainBadge(line, includeCountdown: false);
+        if (badge is not null)
+        {
+            var badgeRect = new Rectangle(right - 76, bounds.Y, 76, bounds.Height);
+            TextRenderer.DrawText(g, badge, _badgeFont, badgeRect, theme.MutedText,
+                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            right = badgeRect.X - 4;
+        }
+
+        var font = line.IsBookend ? _cardBookendFont : _cardFont;
+        var textRect = new Rectangle(bounds.X + 24, bounds.Y, Math.Max(40, right - bounds.X - 28), bounds.Height);
+        TextRenderer.DrawText(g, line.Text, font, textRect, text,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+
+        if (e.State.HasFlag(DrawItemState.Focus) && !line.IsCurrent)
+        {
+            using var focusPen = new Pen(theme.MutedText) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dot };
+            using var focusPath = Theme.RoundedRect(card, radius);
+            g.DrawPath(focusPen, focusPath);
+        }
+    }
+
+    private void DrawDwellRing(Graphics g, Rectangle rect, ServiceLine line, LineOption option, Theme theme, bool alt)
+    {
+        var now = DateTime.UtcNow;
+        var total = Math.Max(0.1, _session.Delay.TotalSeconds);
+        var remaining = _session.RemainingDelay(now).TotalSeconds;
+        var progress = _session.Delay <= TimeSpan.Zero ? 1 : Math.Clamp(1 - remaining / total, 0, 1);
+        var accent = alt ? theme.AccentAlt : theme.Accent;
+        var inner = Rectangle.Inflate(rect, -4, -4);
+        using (var track = new Pen(Theme.WithAlpha(theme.MutedText, 70), 4f))
+        {
+            g.DrawEllipse(track, inner);
+        }
+
+        using (var arc = new Pen(accent, 4f) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
+        {
+            if (progress > 0.001)
+            {
+                g.DrawArc(arc, inner, -90, (float)(360 * progress));
+            }
+        }
+
+        var seconds = Math.Ceiling(remaining);
+        if (seconds > 0)
+        {
+            using var small = Theme.UiFont(10f, FontStyle.Bold);
+            TextRenderer.DrawText(g, seconds.ToString("0"), small, rect, theme.Text,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+    }
+
+    private static void DrawSpinner(Graphics g, Rectangle rect, Color color)
+    {
+        var inner = Rectangle.Inflate(rect, -6, -6);
+        var angle = (Environment.TickCount64 / 3) % 360;
+        using var track = new Pen(Theme.WithAlpha(color, 50), 4f);
+        g.DrawEllipse(track, inner);
+        using var arc = new Pen(color, 4f) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round };
+        g.DrawArc(arc, inner, angle, 100);
+    }
+
+    private static void DrawCheck(Graphics g, Rectangle rect, Color color)
+    {
+        var inner = Rectangle.Inflate(rect, -6, -6);
+        using var fill = new SolidBrush(Theme.WithAlpha(color, 38));
+        g.FillEllipse(fill, inner);
+        using var pen = new Pen(color, 3f) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round, LineJoin = System.Drawing.Drawing2D.LineJoin.Round };
+        var cx = inner.X + inner.Width / 2f;
+        var cy = inner.Y + inner.Height / 2f;
+        g.DrawLines(pen, [new PointF(cx - 6, cy), new PointF(cx - 1.5f, cy + 5), new PointF(cx + 7, cy - 5)]);
+    }
+
+    private string? MainBadge(ServiceLine line, bool includeCountdown = true)
+    {
+        if (includeCountdown && line.IsCurrent && line.SelectedOption == LineOption.Main && _session.IsPendingCommit)
         {
             var seconds = Math.Ceiling(_session.RemainingDelay(DateTime.UtcNow).TotalSeconds);
             if (seconds > 0)
             {
-                right = seconds.ToString("0") + "s";
+                return seconds.ToString("0") + "s";
             }
         }
 
-        if (right is not null)
+        if (line.ShowCount)
         {
-            var countRect = new Rectangle(e.Bounds.Right - 78, e.Bounds.Y, 66, e.Bounds.Height);
-            TextRenderer.DrawText(
-                e.Graphics,
-                right,
-                _lineList.Font,
-                countRect,
-                Color.FromArgb(80, 80, 80),
-                TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+            return "×" + line.RunCount;
         }
 
-        if (e.State.HasFlag(DrawItemState.Focus))
+        return line.ScriptSuppressed && !line.HasAlt ? "grouped" : null;
+    }
+
+    private string AltBadge(ServiceLine line)
+    {
+        if (line.ShowAltCount)
         {
-            e.DrawFocusRectangle();
+            return "Alt ×" + line.AltRunCount;
         }
+
+        return "Alt";
     }
 
     private void Log(string message)
@@ -568,6 +877,103 @@ internal sealed class MainForm : Form
     }
 
     private void SetStatus(string text) => _statusLabel.Text = text;
+
+    private async Task RunCommittedAsync(ServiceLine line, LineOption option)
+    {
+        void LogSafe(string message)
+        {
+            if (IsHandleCreated && !IsDisposed)
+            {
+                BeginInvoke(() => Log(message));
+            }
+        }
+
+        lock (_running)
+        {
+            _running.Add(line);
+        }
+
+        try
+        {
+            var mapping = line.Trigger?.Mapping;
+            if (mapping is null)
+            {
+                return;
+            }
+
+            var steps = option == LineOption.Alt
+                ? mapping.GetEffectiveAltSteps()
+                : mapping.GetEffectiveSteps();
+            if (steps.Count == 0)
+            {
+                return;
+            }
+
+            var configDir = Path.GetDirectoryName(_config.LoadedFromPath) ?? _applicationDirectory;
+            var executor = new AppActionStepExecutor(_obs, _runner, _applicationDirectory, configDir, LogSafe, () => _config);
+            var runner = new ActionSequenceRunner(executor);
+            // Let a running sequence finish even if the operator moves to another
+            // line or option, matching Stream Deck multi-actions.
+            await runner.RunAsync(steps, line, option, LogSafe);
+        }
+        catch (Exception ex)
+        {
+            LogSafe("Action failed: " + ex.Message);
+        }
+        finally
+        {
+            lock (_running)
+            {
+                _running.Remove(line);
+            }
+
+            if (IsHandleCreated && !IsDisposed)
+            {
+                BeginInvoke(() => _lineList.Invalidate());
+            }
+        }
+    }
+
+    private void AnimateCurrentCard()
+    {
+        if (_page != NavPage.Service || _session.CurrentIndex is not int index || index < 0 || index >= _lineList.Items.Count)
+        {
+            return;
+        }
+
+        _lineList.Invalidate(_lineList.GetItemRectangle(index));
+    }
+
+    private static string DescribeAction(ServiceLine line)
+    {
+        var mapping = line.Trigger!.Mapping;
+        var steps = mapping.GetEffectiveSteps();
+        var parts = new List<string>();
+        if (steps.Count == 1)
+        {
+            parts.Add(steps[0].Describe());
+        }
+        else if (steps.Count > 1)
+        {
+            parts.Add(steps.Count + "-step sequence");
+        }
+
+        if (line.HasAlt)
+        {
+            var altCount = mapping.GetEffectiveAltSteps().Count;
+            parts.Add(altCount > 0 ? "Alt: " + altCount + " step" + (altCount == 1 ? "" : "s") : "Alt available");
+        }
+
+        return parts.Count == 0
+            ? $"trigger “{line.Trigger.Word}”"
+            : $"trigger “{line.Trigger.Word}” — {string.Join("; ", parts)}";
+    }
+
+    private static string OptionLabel(ServiceLine line)
+    {
+        var text = TrimForStatus(line.Text);
+        return line.SelectedOption == LineOption.Alt ? $"Alt on “{text}”" : $"“{text}”";
+    }
 
     private static string TrimForStatus(string text) =>
         text.Length <= 60 ? text : text[..57] + "…";

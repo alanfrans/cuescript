@@ -10,3 +10,6 @@ obj/
 TestResults/
 coverage/
 *.log
+
+# Private: Alan's real Stream Deck profile. Local only, never commit.
+tests/ObsScript.Tests/fixtures/streamdeck-church/

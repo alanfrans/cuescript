@@ -17,9 +17,150 @@ public sealed class TriggerMapping
     [JsonPropertyName("command")]
     public string? Command { get; set; }
 
+    /// <summary>
+    /// When true, the script runs only on the first of a consecutive run of lines
+    /// that match this trigger. Later lines in the group have no script.
+    /// Defaults to false, including when older config files omit the field.
+    /// </summary>
+    [JsonPropertyName("firstOfSeries")]
+    public bool FirstOfSeries { get; set; }
+
+    /// <summary>Built-in OBS action to run for this trigger. <see cref="ObsActionType.None"/> means no OBS action.</summary>
+    [JsonPropertyName("obsAction")]
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public ObsActionType ObsAction { get; set; } = ObsActionType.None;
+
+    [JsonPropertyName("obsScene")]
+    public string? ObsScene { get; set; }
+
+    [JsonPropertyName("obsSource")]
+    public string? ObsSource { get; set; }
+
+    /// <summary>Optional secondary PowerShell script, run when the operator selects Alt.</summary>
+    [JsonPropertyName("altScriptPath")]
+    public string? AltScriptPath { get; set; }
+
+    /// <summary>Optional secondary inline PowerShell, used when <see cref="AltScriptPath"/> is empty.</summary>
+    [JsonPropertyName("altCommand")]
+    public string? AltCommand { get; set; }
+
+    /// <summary>Ordered Main steps (OBS, Open, Delay, PowerShell). Preferred over the legacy single-action fields.</summary>
+    [JsonPropertyName("steps")]
+    public List<ActionStep> Steps { get; set; } = new();
+
+    /// <summary>Ordered Alt steps. Preferred over the legacy Alt script fields.</summary>
+    [JsonPropertyName("altSteps")]
+    public List<ActionStep> AltSteps { get; set; } = new();
+
     [JsonIgnore]
     public bool HasScript =>
-        !string.IsNullOrWhiteSpace(ScriptPath) || !string.IsNullOrWhiteSpace(Command);
+        !string.IsNullOrWhiteSpace(ScriptPath) || !string.IsNullOrWhiteSpace(Command)
+        || GetEffectiveSteps().Any(step => step.Type == ActionStepType.PowerShell && step.IsRunnable);
+
+    [JsonIgnore]
+    public bool HasObsAction =>
+        ObsAction != ObsActionType.None
+        || GetEffectiveSteps().Any(step => step.Type == ActionStepType.Obs && step.IsRunnable);
+
+    [JsonIgnore]
+    public bool HasAction => GetEffectiveSteps().Any(step => step.IsRunnable);
+
+    [JsonIgnore]
+    public bool HasAltScript => GetEffectiveAltSteps().Any(step => step.IsRunnable);
+
+    public IReadOnlyList<ActionStep> GetEffectiveSteps()
+    {
+        if (Steps is { Count: > 0 })
+        {
+            return Steps;
+        }
+
+        return BuildLegacyMainSteps();
+    }
+
+    public IReadOnlyList<ActionStep> GetEffectiveAltSteps()
+    {
+        if (AltSteps is { Count: > 0 })
+        {
+            return AltSteps;
+        }
+
+        return BuildLegacyAltSteps();
+    }
+
+    /// <summary>
+    /// Turns leftover 1.x single script/OBS fields into step lists when
+    /// <see cref="Steps"/> or <see cref="AltSteps"/> are empty. Safe to call more than once.
+    /// </summary>
+    public void MigrateLegacyActions()
+    {
+        Steps ??= new List<ActionStep>();
+        AltSteps ??= new List<ActionStep>();
+        if (Steps.Count == 0)
+        {
+            Steps.AddRange(BuildLegacyMainSteps());
+        }
+
+        if (AltSteps.Count == 0)
+        {
+            AltSteps.AddRange(BuildLegacyAltSteps());
+        }
+    }
+
+    /// <summary>Clears the old single-action fields so a saved config uses only step lists.</summary>
+    public void ClearLegacyActionFields()
+    {
+        ScriptPath = null;
+        Command = null;
+        ObsAction = ObsActionType.None;
+        ObsScene = null;
+        ObsSource = null;
+        AltScriptPath = null;
+        AltCommand = null;
+    }
+
+    private List<ActionStep> BuildLegacyMainSteps()
+    {
+        var steps = new List<ActionStep>();
+        if (ObsAction != ObsActionType.None)
+        {
+            steps.Add(new ActionStep
+            {
+                Type = ActionStepType.Obs,
+                ObsAction = ObsAction,
+                ObsScene = ObsScene,
+                ObsSource = ObsSource
+            });
+        }
+
+        if (!string.IsNullOrWhiteSpace(ScriptPath) || !string.IsNullOrWhiteSpace(Command))
+        {
+            steps.Add(new ActionStep
+            {
+                Type = ActionStepType.PowerShell,
+                ScriptPath = ScriptPath,
+                Command = Command
+            });
+        }
+
+        return steps;
+    }
+
+    private List<ActionStep> BuildLegacyAltSteps()
+    {
+        var steps = new List<ActionStep>();
+        if (!string.IsNullOrWhiteSpace(AltScriptPath) || !string.IsNullOrWhiteSpace(AltCommand))
+        {
+            steps.Add(new ActionStep
+            {
+                Type = ActionStepType.PowerShell,
+                ScriptPath = AltScriptPath,
+                Command = AltCommand
+            });
+        }
+
+        return steps;
+    }
 }
 
 public sealed class AppConfig
@@ -44,11 +185,55 @@ public sealed class AppConfig
     [JsonPropertyName("delaySeconds")]
     public int DelaySeconds { get; set; } = DefaultDelaySeconds;
 
+    [JsonPropertyName("obs")]
+    public ObsConnectionOptions Obs { get; set; } = new();
+
     [JsonPropertyName("triggers")]
     public List<TriggerMapping> Triggers { get; set; } = new();
 
+    /// <summary>Steps for the synthetic Begin line at the top of the order list. Empty by default.</summary>
+    [JsonPropertyName("begin")]
+    public TriggerMapping Begin { get; set; } = BookendMapping("Begin");
+
+    /// <summary>Steps for the synthetic End line at the bottom of the order list. Empty by default.</summary>
+    [JsonPropertyName("end")]
+    public TriggerMapping End { get; set; } = BookendMapping("End");
+
+    [JsonPropertyName("cameras")]
+    public List<CameraDevice> Cameras { get; set; } = DefaultCameras();
+
+    [JsonPropertyName("mixer")]
+    public MixerSettings Mixer { get; set; } = new();
+
+    /// <summary>"dark" (default) or "light".</summary>
+    [JsonPropertyName("theme")]
+    public string Theme { get; set; } = "dark";
+
+    /// <summary>Page shown in the Bulletin tab. Defaults to the bulletin URL.</summary>
+    [JsonPropertyName("bulletinPageUrl")]
+    public string? BulletinPageUrl { get; set; }
+
+    [JsonPropertyName("window")]
+    public WindowPlacement? Window { get; set; }
+
+    /// <summary>Rename OBS recordings after the service item that was selected when recording started.</summary>
+    [JsonPropertyName("nameRecordings")]
+    public bool NameRecordings { get; set; } = true;
+
+    /// <summary>Recording name format. Tokens: {date} {time} {item} {option} {trigger}.</summary>
+    [JsonPropertyName("recordingNameFormat")]
+    public string RecordingNameFormat { get; set; } = RecordingNaming.DefaultFormat;
+
     [JsonIgnore]
     public string? LoadedFromPath { get; set; }
+
+    [JsonIgnore]
+    public bool IsLightTheme => string.Equals(Theme?.Trim(), "light", StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public string EffectiveBulletinPageUrl => string.IsNullOrWhiteSpace(BulletinPageUrl)
+        ? (string.IsNullOrWhiteSpace(BulletinUrl) ? DefaultBulletinUrl : BulletinUrl.Trim())
+        : BulletinPageUrl.Trim();
 
     public TimeSpan Delay => TimeSpan.FromSeconds(Math.Max(0, DelaySeconds));
 
@@ -58,32 +243,54 @@ public sealed class AppConfig
         {
             BulletinUrl = DefaultBulletinUrl,
             DelaySeconds = DefaultDelaySeconds,
+            Obs = new ObsConnectionOptions(),
             Triggers =
             [
+                OpeningTrigger(),
                 new TriggerMapping
                 {
                     Word = "Song",
-                    ScriptPath = "scripts/example-song.ps1"
+                    FirstOfSeries = true,
+                    Steps =
+                    [
+                        SceneStep("Worship"),
+                        PowerShellStep("scripts/example-song.ps1")
+                    ]
                 },
                 new TriggerMapping
                 {
                     Word = "Message",
-                    ScriptPath = "scripts/example-sermon.ps1"
+                    Steps =
+                    [
+                        SceneStep("Sermon"),
+                        PowerShellStep("scripts/example-sermon.ps1")
+                    ]
                 },
                 new TriggerMapping
                 {
                     Word = "Sermon",
-                    ScriptPath = "scripts/example-sermon.ps1"
+                    Steps =
+                    [
+                        SceneStep("Sermon"),
+                        PowerShellStep("scripts/example-sermon.ps1")
+                    ]
                 },
                 new TriggerMapping
                 {
                     Word = "Scripture",
-                    ScriptPath = "scripts/example-scripture.ps1"
+                    Steps = [PowerShellStep("scripts/example-scripture.ps1")]
                 },
                 new TriggerMapping
                 {
                     Word = "Announcements",
-                    Command = "Write-Output 'Announcements (placeholder — point this at an OBS scene script if you want)'"
+                    Steps =
+                    [
+                        new ActionStep
+                        {
+                            Type = ActionStepType.PowerShell,
+                            Command = "Write-Output 'Announcements (placeholder — point this at an OBS scene script if you want)'"
+                        }
+                    ]
                 }
             ]
         };
@@ -104,6 +311,28 @@ public sealed class AppConfig
         }
 
         config.Triggers ??= new List<TriggerMapping>();
+        foreach (var trigger in config.Triggers)
+        {
+            trigger.Steps ??= new List<ActionStep>();
+            trigger.AltSteps ??= new List<ActionStep>();
+            trigger.MigrateLegacyActions();
+        }
+
+        config.Begin = EnsureBookend(config.Begin, "Begin");
+        config.End = EnsureBookend(config.End, "End");
+        config.EnsureDevices();
+
+        config.Obs ??= new ObsConnectionOptions();
+        if (string.IsNullOrWhiteSpace(config.Obs.Host))
+        {
+            config.Obs.Host = ObsConnectionOptions.DefaultHost;
+        }
+
+        if (config.Obs.Port is < 1 or > 65535)
+        {
+            config.Obs.Port = ObsConnectionOptions.DefaultPort;
+        }
+
         return config;
     }
 
@@ -198,6 +427,24 @@ public sealed class AppConfig
         return GetAppDataPath();
     }
 
+    public static List<CameraDevice> DefaultCameras() =>
+    [
+        new CameraDevice { Name = "Front", Type = CameraType.Fomaku, Ip = "192.168.0.110" },
+        new CameraDevice { Name = "Main", Type = CameraType.PTZOptics, Ip = "192.168.0.56" },
+        new CameraDevice { Name = "Side", Type = CameraType.PTZOptics, Ip = "192.168.0.111" }
+    ];
+
+    public void EnsureDevices()
+    {
+        Cameras ??= new List<CameraDevice>();
+        if (Cameras.Count == 0)
+        {
+            Cameras = DefaultCameras();
+        }
+
+        Mixer ??= new MixerSettings();
+    }
+
     public static string? ResolveScriptPath(string? scriptPath, string? configDirectory, string? applicationDirectory)
     {
         if (string.IsNullOrWhiteSpace(scriptPath))
@@ -237,6 +484,66 @@ public sealed class AppConfig
         return scriptPath;
     }
 
+    public static TriggerMapping BookendMapping(string word) => new()
+    {
+        Word = word
+    };
+
+    public static TriggerMapping EnsureBookend(TriggerMapping? mapping, string word)
+    {
+        mapping ??= BookendMapping(word);
+        mapping.Word = word;
+        mapping.FirstOfSeries = false;
+        mapping.Steps ??= new List<ActionStep>();
+        mapping.AltSteps ??= new List<ActionStep>();
+        mapping.MigrateLegacyActions();
+        return mapping;
+    }
+
+    public static TriggerMapping OpeningTrigger()
+    {
+        return new TriggerMapping
+        {
+            Word = "Opening",
+            Steps =
+            [
+                SceneStep("Front Camera"),
+                OpenStep(@"C:\camera\FrontCamPos0.bat"),
+                DelayStep(3),
+                SceneStep("Front Camera"),
+                OpenStep(@"C:\camera\MainPos6.bat"),
+                DelayStep(1),
+                SceneStep("Main Camera")
+            ]
+        };
+    }
+
+    public static ActionStep SceneStep(string scene) => new()
+    {
+        Type = ActionStepType.Obs,
+        ObsAction = ObsActionType.SetCurrentProgramScene,
+        ObsScene = scene
+    };
+
+    public static ActionStep OpenStep(string path, string? arguments = null) => new()
+    {
+        Type = ActionStepType.Open,
+        Path = path,
+        Arguments = arguments
+    };
+
+    public static ActionStep DelayStep(double seconds) => new()
+    {
+        Type = ActionStepType.Delay,
+        Seconds = seconds
+    };
+
+    public static ActionStep PowerShellStep(string scriptPath) => new()
+    {
+        Type = ActionStepType.PowerShell,
+        ScriptPath = scriptPath
+    };
+
     private static bool IsDirectoryWritable(string directory)
     {
         try
@@ -251,4 +558,23 @@ public sealed class AppConfig
             return false;
         }
     }
+}
+
+/// <summary>Main window size and position remembered between runs.</summary>
+public sealed class WindowPlacement
+{
+    [System.Text.Json.Serialization.JsonPropertyName("width")]
+    public int Width { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("height")]
+    public int Height { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("left")]
+    public int? Left { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("top")]
+    public int? Top { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("maximized")]
+    public bool Maximized { get; set; }
 }

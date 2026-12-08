@@ -11,7 +11,7 @@
     <RootNamespace>ObsScript.App</RootNamespace>
     <AssemblyName>ObsScript</AssemblyName>
     <Product>obsscript</Product>
-    <Version>1.0.0</Version>
+    <Version>1.7.2</Version>
     <Authors>Alan Frans</Authors>
     <Copyright>Copyright (c) 2026 Alan Frans</Copyright>
     <Description>Windows app for the LPCC balcony computer: show the order of service and run PowerShell scripts after a highlight delay.</Description>

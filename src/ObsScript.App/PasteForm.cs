@@ -8,6 +8,7 @@ internal sealed class PasteForm : Form
 
     public PasteForm()
     {
+        Load += (_, _) => { Theme.Apply(this); DialogChrome.Apply(this); };
         Text = "Paste order of service";
         Width = 640;
         Height = 480;
@@ -35,8 +36,8 @@ internal sealed class PasteForm : Form
             Font = new Font("Consolas", 11F)
         };
 
-        var ok = new Button { Text = "Load", DialogResult = DialogResult.OK, AutoSize = true };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
+        var ok = new FlatButton { Text = "Load", DialogResult = DialogResult.OK, AutoSize = true };
+        var cancel = new FlatButton { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
         AcceptButton = ok;
         CancelButton = cancel;
 

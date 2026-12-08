@@ -51,7 +51,7 @@ public sealed class BulletinClient : IBulletinClient, IDisposable
         {
             Timeout = TimeSpan.FromSeconds(20)
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("obsscript/1.0 (LPCC balcony)");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("obsscript/1.4 (LPCC balcony)");
         return client;
     }
 }

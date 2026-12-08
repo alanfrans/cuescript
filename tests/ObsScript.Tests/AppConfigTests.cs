@@ -19,6 +19,7 @@ public class AppConfigTests
         Assert.Equal(TimeSpan.Zero, config.Delay);
         Assert.Single(config.Triggers);
         Assert.Equal("Song", config.Triggers[0].Word);
+        Assert.False(config.Triggers[0].FirstOfSeries);
         Assert.Contains("example-song.ps1", config.ToJson(), StringComparison.Ordinal);
     }
 
@@ -43,5 +44,26 @@ public class AppConfigTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public void FirstOfSeries_round_trips_and_defaults_to_false_when_omitted()
+    {
+        var withFlag = AppConfig.LoadFromJson("""
+            {
+              "triggers": [
+                { "word": "Song", "scriptPath": "scripts/example-song.ps1", "firstOfSeries": true },
+                { "word": "Message", "scriptPath": "scripts/example-sermon.ps1", "firstOfSeries": false }
+              ]
+            }
+            """);
+        Assert.True(withFlag.Triggers[0].FirstOfSeries);
+        Assert.False(withFlag.Triggers[1].FirstOfSeries);
+
+        var json = withFlag.ToJson();
+        Assert.Contains("\"firstOfSeries\": true", json, StringComparison.Ordinal);
+        var reloaded = AppConfig.LoadFromJson(json);
+        Assert.True(reloaded.Triggers[0].FirstOfSeries);
+        Assert.False(reloaded.Triggers[1].FirstOfSeries);
     }
 }

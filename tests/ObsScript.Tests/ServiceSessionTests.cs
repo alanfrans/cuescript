@@ -95,7 +95,7 @@ public class ServiceSessionTests
     }
 
     [Fact]
-    public void Returning_to_a_grey_line_and_holding_runs_the_script_again()
+    public void Returning_to_the_line_that_ran_last_does_not_run_it_again_unless_Run_now()
     {
         var session = SessionWithSampleLines();
         var commits = 0;
@@ -109,6 +109,10 @@ public class ServiceSessionTests
         Assert.Equal(1, session.Lines[0].RunCount);
         session.Tick(T0 + TimeSpan.FromSeconds(8));
 
+        // v1.7.0: coming back to the line+option that ran last does not rerun.
+        Assert.Equal(1, commits);
+        Assert.Equal(1, session.Lines[0].RunCount);
+        session.RunNow(T0 + TimeSpan.FromSeconds(9));
         Assert.Equal(2, commits);
         Assert.Equal(2, session.Lines[0].RunCount);
         Assert.True(session.Lines[0].IsVisited);

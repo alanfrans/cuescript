@@ -47,6 +47,36 @@ public static class TriggerMatcher
         return null;
     }
 
+    /// <summary>
+    /// Applies per-trigger conditions such as <see cref="TriggerMapping.FirstOfSeries"/>.
+    /// Call after each line's <see cref="ServiceLine.Trigger"/> has been assigned.
+    /// </summary>
+    public static void ApplyConditions(IReadOnlyList<ServiceLine> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            line.ScriptSuppressed = ShouldSuppressFirstOfSeries(line, i > 0 ? lines[i - 1] : null);
+        }
+    }
+
+    internal static bool ShouldSuppressFirstOfSeries(ServiceLine line, ServiceLine? previous)
+    {
+        if (line.IsBookend || previous is { IsBookend: true })
+        {
+            return false;
+        }
+
+        if (line.Trigger is null || !line.Trigger.Mapping.FirstOfSeries)
+        {
+            return false;
+        }
+
+        // A new series starts when the previous line's text does not also match this trigger.
+        return previous is not null && ContainsWholePhrase(previous.Text, line.Trigger.Word);
+    }
+
     public static bool ContainsWholePhrase(string line, string phrase)
     {
         var haystack = TextNormalize.ForMatch(line);

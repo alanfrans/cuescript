@@ -6,19 +6,81 @@ namespace ObsScript.App;
 
 internal sealed class PowerShellScriptRunner
 {
-    public async Task RunAsync(
+    public Task RunStepAsync(
+        ActionStep step,
         ServiceLine line,
         string? applicationDirectory,
         string? configDirectory,
         Action<string> log,
+        LineOption option,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        return RunCoreAsync(
+            step.ScriptPath,
+            step.Command,
+            line,
+            applicationDirectory,
+            configDirectory,
+            log,
+            option,
+            cancellationToken);
+    }
+
+    public Task RunAsync(
+        ServiceLine line,
+        string? applicationDirectory,
+        string? configDirectory,
+        Action<string> log,
+        LineOption option = LineOption.Main,
         CancellationToken cancellationToken = default)
     {
         var mapping = line.Trigger?.Mapping;
-        if (mapping is null || !mapping.HasScript)
+        if (mapping is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        string? scriptPath;
+        string? command;
+        if (option == LineOption.Alt)
+        {
+            scriptPath = mapping.AltScriptPath;
+            command = mapping.AltCommand;
+        }
+        else
+        {
+            scriptPath = mapping.ScriptPath;
+            command = mapping.Command;
+        }
+
+        return RunCoreAsync(
+            scriptPath,
+            command,
+            line,
+            applicationDirectory,
+            configDirectory,
+            log,
+            option,
+            cancellationToken);
+    }
+
+    private async Task RunCoreAsync(
+        string? scriptPath,
+        string? command,
+        ServiceLine line,
+        string? applicationDirectory,
+        string? configDirectory,
+        Action<string> log,
+        LineOption option,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(scriptPath) && string.IsNullOrWhiteSpace(command))
         {
             return;
         }
 
+        var count = option == LineOption.Alt ? line.AltRunCount : line.RunCount;
         var psi = new ProcessStartInfo
         {
             FileName = "powershell.exe",
@@ -37,12 +99,12 @@ internal sealed class PowerShellScriptRunner
         psi.ArgumentList.Add("Bypass");
 
         string description;
-        if (!string.IsNullOrWhiteSpace(mapping.ScriptPath))
+        if (!string.IsNullOrWhiteSpace(scriptPath))
         {
-            var path = AppConfig.ResolveScriptPath(mapping.ScriptPath, configDirectory, applicationDirectory);
+            var path = AppConfig.ResolveScriptPath(scriptPath, configDirectory, applicationDirectory);
             if (path is null || !File.Exists(path))
             {
-                log($"Script not found for '{line.Text}': {mapping.ScriptPath}");
+                log($"Script not found for '{line.Text}' ({option}): {scriptPath}");
                 return;
             }
 
@@ -54,16 +116,18 @@ internal sealed class PowerShellScriptRunner
         else
         {
             psi.ArgumentList.Add("-Command");
-            psi.ArgumentList.Add(mapping.Command!);
+            psi.ArgumentList.Add(command!);
             psi.WorkingDirectory = configDirectory ?? applicationDirectory ?? Environment.CurrentDirectory;
             description = "inline command";
         }
 
         psi.Environment["OBSSCRIPT_LINE"] = line.Text;
-        psi.Environment["OBSSCRIPT_TRIGGER"] = mapping.Word;
-        psi.Environment["OBSSCRIPT_COUNT"] = line.RunCount.ToString();
+        psi.Environment["OBSSCRIPT_TRIGGER"] = line.Trigger?.Word ?? string.Empty;
+        psi.Environment["OBSSCRIPT_COUNT"] = count.ToString();
+        psi.Environment["OBSSCRIPT_OPTION"] = option.ToString();
+        ServiceEnvironment.Apply(psi.Environment, line, option);
 
-        log($"Running ({mapping.Word}, count {line.RunCount}): {description}");
+        log($"Running {option} ({line.Trigger?.Word ?? "script"}, count {count}): {description}");
 
         try
         {
