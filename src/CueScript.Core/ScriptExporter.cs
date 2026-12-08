@@ -9,6 +9,9 @@ namespace CueScript;
 /// </summary>
 public static class ScriptExporter
 {
+    private const string EarlyEndNote =
+        "In CueScript this delay ends early if you move to another item. A standalone script always waits the full time.";
+
     public static string Build(
         IReadOnlyList<ActionStep> steps,
         IReadOnlyList<CameraDevice> cameras,
@@ -35,7 +38,7 @@ public static class ScriptExporter
         {
             if (step.Type == ActionStepType.Delay)
             {
-                AppendBatchDelay(sb, step.Seconds);
+                AppendBatchDelay(sb, step.Seconds, step.EndEarlyOnLeave);
                 continue;
             }
 
@@ -82,6 +85,11 @@ public static class ScriptExporter
         {
             if (step.Type == ActionStepType.Delay)
             {
+                if (step.EndEarlyOnLeave)
+                {
+                    sb.AppendLine("# " + EarlyEndNote);
+                }
+
                 sb.AppendLine("Start-Sleep -Seconds " + SecondsLiteral(step.Seconds));
                 continue;
             }
@@ -141,11 +149,16 @@ public static class ScriptExporter
         return "\"" + pair.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
     }
 
-    private static void AppendBatchDelay(StringBuilder sb, double seconds)
+    private static void AppendBatchDelay(StringBuilder sb, double seconds, bool endEarlyOnLeave = false)
     {
         if (seconds <= 0)
         {
             return;
+        }
+
+        if (endEarlyOnLeave)
+        {
+            sb.AppendLine("REM " + EarlyEndNote);
         }
 
         if (Math.Abs(seconds - Math.Round(seconds)) < 0.0005)

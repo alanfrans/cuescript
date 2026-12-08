@@ -10,7 +10,7 @@ A Windows app for stepping through a cue list during a live event, stream, class
 - Click a cue, or use **Up** and **Down**, to move. A **delay** (in seconds) controls when steps run. Leave the cue before the delay finishes and nothing runs.
 - When the delay passes, the **Main** steps for that cue run in order, and a run count is shown. A cue can also have **Alt** steps. Click Alt, or press **Right**, to select Alt. **Left**, or clicking the cue text, selects Main again. Up and Down always land on Main.
 - Coming back to the cue and option that just ran does not run it again. Press **Enter** or double-click to run it now.
-- If you move away while steps are still running, the running sequence finishes. A failed step is logged and the rest continue.
+- If you move away while steps are still running, the running sequence finishes. A Delay step can opt in to ending that wait early when the highlight moves to a different cue; the steps after it then run immediately. Switching Main and Alt on the same cue does not end the wait. A failed step is logged and the rest continue.
 - Cues with no steps still become visited after the delay. They show no count.
 - **Reload** loads the same file, paste, or web page again and clears visited state and counts.
 - When a cue has a time, it is shown on the card. **Auto-advance by time** is off by default. Turn it on and CueScript highlights a cue when its time arrives. It does not jump back if you move away until the next cue's time.
@@ -45,7 +45,7 @@ A bare array of items is also valid:
 - **text** — required cue text.
 - **time** — optional. `HH:mm`, `HH:mm:ss`, or a full ISO 8601 date-time such as `2026-12-08T19:00:00-06:00`. A clock time uses today's date. The time is shown on the card.
 - **duration** — optional, and only for display. A number of seconds (`90` or `"90"`) or `mm:ss` / `h:mm:ss` (`"15:00"`). It does not drive auto-advance.
-- **steps** / **altSteps** — optional inline steps, using the same step objects as triggers in `config.json`.
+- **steps** / **altSteps** — optional inline steps, using the same step objects as triggers in `config.json`. A Delay in either list can set `endEarlyOnLeave` to `true`.
 
 **Load file** accepts `.json` and `.txt`. Plain text is one cue per line. Blank lines and lines starting with `#` are ignored. An optional first line `TITLE: …` sets the heading. Pasted text can be JSON or plain lines. A sample file, `cue-list.json`, is included, and `cues.txt` is the plain-text fallback. HTML files are accepted as an optional page import.
 
@@ -88,7 +88,7 @@ Older config files that still use a single `obsAction` / `scriptPath` (and `altS
 - **steps** — the Main sequence. Each step has a **type**:
   - `Obs` — `obsAction` is one of `SetCurrentProgramScene`, `SetCurrentPreviewScene` (studio mode preview), `TriggerStudioModeTransition`, `ShowSource`, `HideSource`, `StartStream`, `StopStream`, `StartRecord`, `StopRecord`. Scene and source names go in `obsScene` / `obsSource`. In Settings, pick them from a dropdown after a successful Test connection, or type the name.
   - `Open` — `path` is a file, program, shortcut, or URL, with optional `arguments`. `.bat` and `.cmd` files are started with `cmd /c`, the working folder set to the bat's folder, and no console window.
-  - `Delay` — `seconds` (decimals are allowed), for example `3` or `1.5`.
+  - `Delay` — `seconds` (decimals are allowed), for example `3` or `1.5`. Optional `endEarlyOnLeave` (default false, omitted from the file when false) ends that wait as soon as the highlight moves to a different cue, and the next steps run right away. Older configs that leave the field out keep waiting the full time. The same field works on a cue's inline `steps` and `altSteps`.
   - `PowerShell` — `scriptPath` and/or `command`. Relative script paths resolve against the config folder, then the app folder.
   - `Camera` and `Mixer` — see below.
 - **altSteps** — the optional Alt sequence, using the same step types.
@@ -100,7 +100,7 @@ Older config files that still use a single `obsAction` / `scriptPath` (and `altS
 
 ### Settings
 
-Open **Settings**. The left list starts with **Begin** and **End**, then the triggers. Select one, then use the **Main actions** and **Alt actions** lists to Add, Edit, Remove, or Move up/down.
+Open **Settings**. The left list starts with **Begin** and **End**, then the triggers. Select one, then use the **Main actions** and **Alt actions** lists to Add, Edit, Remove, or Move up/down. A Delay step has the seconds box and **End early if I move to another item**. Script Maker uses the same editor.
 
 ### Import from Stream Deck
 
@@ -185,6 +185,10 @@ The left rail has **Cues**, **Web page**, **Log**, and **Settings**. **Web page*
 
 `CueScript.exe --render-screens <folder>` writes PNG screenshots of the main window and dialogs using sample data (a development aid).
 
+## Delay that ends when you move on
+
+A Delay step can end early when you leave that cue. One case is Start Record, a 300 second delay with **End early if I move to another item** checked, then Stop Record. If you move to the next cue two minutes in, Stop Record runs right away. Moving back does not undo that. Main and Alt on the same cue are not leaving. The same leave happens when **Auto-advance by time** moves the highlight, and when MCP `next_item`, `previous_item`, `go_to_item`, or `load_cue_list` moves it. Delays without the checkbox still wait the full time, and so does the rest of a running sequence. Script Maker still writes the full `timeout` or `Start-Sleep`, plus a comment that the early end only happens inside CueScript.
+
 ## MCP
 
 CueScript can expose the running cue list to an assistant over the Model Context Protocol. The server is off until you turn it on. It listens only on `127.0.0.1`, checks the `Origin` header, and can require a bearer token. Passwords, camera logins, the mixer IP, and the token itself are not returned by any tool.
@@ -207,7 +211,7 @@ POST a JSON-RPC 2.0 message and the response is JSON. GET returns 405. The serve
 
 A missing or empty `mcpToken` means no auth. A non-empty token is required on every request.
 
-Highlighting and running steps are separate, the same as the window. `next_item`, `previous_item`, and `go_to_item` move the highlight (arrow keys or a click) and land on Main. Steps run after the highlight delay, or immediately when you call `run_current_steps` (Enter).
+Highlighting and running steps are separate, the same as the window. `next_item`, `previous_item`, and `go_to_item` move the highlight (arrow keys or a click) and land on Main. Steps run after the highlight delay, or immediately when you call `run_current_steps` (Enter). Those three tools, and `load_cue_list`, count as leaving the current cue: a Delay with `endEarlyOnLeave` ends and the steps after it run immediately. Auto-advance by time does the same when it moves the highlight.
 
 ### Claude Desktop
 

@@ -706,6 +706,8 @@ internal sealed partial class MainForm : Form
 
         _lastAutoIndex = index;
         var utc = DateTime.UtcNow;
+        // Select signals leave when the highlighted line changes, so a Delay that
+        // opted in ends and the rest of that sequence runs immediately.
         _session.Select(index.Value, LineOption.Main, utc);
         _syncingSelection = true;
         try
@@ -1056,6 +1058,12 @@ internal sealed partial class MainForm : Form
             }
         }
 
+        // Each committed run has its own leave token. The session signals it when
+        // the highlight settles on a different line. Main/Alt on this line does not,
+        // and selecting this line again does not clear it. Dispose with the run.
+        // Runs continue on the thread pool; the session tracker is safe to signal
+        // from the UI thread while this method is still awaiting.
+        using var leave = _session.LeaveSignals.BeginRun(line.Index);
         lock (_running)
         {
             _running.Add(line);
@@ -1081,8 +1089,10 @@ internal sealed partial class MainForm : Form
             var executor = new AppActionStepExecutor(_obs, _runner, _applicationDirectory, configDir, LogSafe, () => _config);
             var runner = new ActionSequenceRunner(executor);
             // Let a running sequence finish even if the operator moves to another
-            // line or option, matching Stream Deck multi-actions.
-            await runner.RunAsync(steps, line, option, LogSafe);
+            // line or option, matching Stream Deck multi-actions. A Delay step with
+            // EndEarlyOnLeave is the exception: leave ends that wait and the rest
+            // of this sequence runs immediately.
+            await runner.RunAsync(steps, line, option, LogSafe, leaveToken: leave.Token);
         }
         catch (Exception ex)
         {

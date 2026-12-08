@@ -11,6 +11,7 @@ internal sealed partial class StepEditForm : Form
     private readonly TextBox? _pathBox;
     private readonly TextBox? _argumentsBox;
     private readonly NumericUpDown? _secondsBox;
+    private readonly CheckBox? _endEarlyBox;
     private readonly TextBox? _scriptBox;
     private readonly TextBox? _commandBox;
     private readonly Func<IReadOnlyList<CameraDevice>>? _cameras;
@@ -122,15 +123,42 @@ internal sealed partial class StepEditForm : Form
                 row++;
                 break;
             case ActionStepType.Delay:
+                Width = 760;
+                MinimumSize = new Size(720, 260);
                 _secondsBox = new NumericUpDown
                 {
                     DecimalPlaces = 2,
                     Minimum = 0,
                     Maximum = 3600,
                     Increment = 0.25M,
+                    Width = 110,
+                    Anchor = AnchorStyles.Left,
                     Value = (decimal)Math.Clamp(step.Seconds, 0, 3600)
                 };
-                AddRow("Delay (seconds):", _secondsBox);
+                _endEarlyBox = new CheckBox
+                {
+                    Text = "End early if I move to another item",
+                    AutoSize = true,
+                    Anchor = AnchorStyles.Left,
+                    Checked = step.EndEarlyOnLeave,
+                    Margin = new Padding(12, 6, 0, 0)
+                };
+                _tip.SetToolTip(_endEarlyBox,
+                    "If you move the highlight to a different item while this delay is waiting, the wait stops and the next steps run immediately. Switching Main and Alt on this same item does not count. Exported .bat and .ps1 scripts still wait the full time.");
+                var delayRow = new TableLayoutPanel
+                {
+                    ColumnCount = 2,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    Dock = DockStyle.Fill,
+                    MinimumSize = new Size(200, 34),
+                    Margin = new Padding(0)
+                };
+                delayRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120));
+                delayRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                delayRow.Controls.Add(_secondsBox, 0, 0);
+                delayRow.Controls.Add(_endEarlyBox, 1, 0);
+                AddRow("Delay (seconds):", delayRow);
                 break;
             case ActionStepType.PowerShell:
                 _scriptBox = new TextBox { Text = step.ScriptPath ?? string.Empty };
@@ -346,6 +374,7 @@ internal sealed partial class StepEditForm : Form
                 break;
             case ActionStepType.Delay:
                 _step.Seconds = _secondsBox is null ? 0 : (double)_secondsBox.Value;
+                _step.EndEarlyOnLeave = _endEarlyBox?.Checked == true;
                 break;
             case ActionStepType.PowerShell:
                 _step.ScriptPath = NullIfEmpty(_scriptBox?.Text);

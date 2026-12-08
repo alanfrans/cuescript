@@ -202,4 +202,212 @@ public class ServiceSessionTests
         Assert.Equal(TimeSpan.Zero, session.RemainingDelay(T0 + TimeSpan.FromSeconds(3)));
         Assert.False(session.IsPendingCommit);
     }
+
+    [Fact]
+    public void Moving_to_another_line_signals_leave_and_Main_Alt_on_the_same_line_does_not()
+    {
+        var session = ChoirSession();
+        session.Select(0, T0);
+        using var run = session.LeaveSignals.BeginRun(0);
+        Assert.False(run.Token.IsCancellationRequested);
+
+        session.Select(0, T0 + TimeSpan.FromSeconds(1));
+        Assert.False(run.Token.IsCancellationRequested);
+
+        Assert.True(session.MoveOption(1, T0 + TimeSpan.FromSeconds(2)));
+        Assert.Equal(LineOption.Alt, session.CurrentLine!.SelectedOption);
+        Assert.False(run.Token.IsCancellationRequested);
+
+        Assert.True(session.MoveOption(-1, T0 + TimeSpan.FromSeconds(3)));
+        Assert.False(run.Token.IsCancellationRequested);
+
+        Assert.True(session.MoveBy(1, T0 + TimeSpan.FromSeconds(4)));
+        Assert.Equal(1, session.CurrentIndex);
+        Assert.True(run.Token.IsCancellationRequested);
+
+        using var prayer = session.LeaveSignals.BeginRun(1);
+        Assert.False(prayer.Token.IsCancellationRequested);
+
+        Assert.True(session.MoveBy(1, T0 + TimeSpan.FromSeconds(5)));
+        Assert.Equal(1, session.CurrentIndex);
+        Assert.False(prayer.Token.IsCancellationRequested);
+        Assert.True(run.Token.IsCancellationRequested);
+    }
+
+    [Fact]
+    public void Returning_to_the_line_does_not_clear_the_leave_signal()
+    {
+        var session = ChoirSession();
+        session.Select(0, T0);
+        using var choir = session.LeaveSignals.BeginRun(0);
+        session.Select(1, T0 + TimeSpan.FromSeconds(1));
+        Assert.True(choir.Token.IsCancellationRequested);
+
+        using var prayer = session.LeaveSignals.BeginRun(1);
+        session.Select(0, T0 + TimeSpan.FromSeconds(2));
+        Assert.True(choir.Token.IsCancellationRequested);
+        Assert.True(prayer.Token.IsCancellationRequested);
+    }
+
+    [Fact]
+    public void Loading_another_cue_list_or_clearing_the_selection_signals_leave()
+    {
+        var session = ChoirSession();
+        session.Select(0, T0);
+        using var run = session.LeaveSignals.BeginRun(0);
+        session.LoadLines(["Something else"]);
+        Assert.True(run.Token.IsCancellationRequested);
+
+        session.Select(0, T0 + TimeSpan.FromSeconds(1));
+        using var next = session.LeaveSignals.BeginRun(0);
+        session.ResetVisitState();
+        Assert.True(next.Token.IsCancellationRequested);
+    }
+
+    [Fact]
+    public void Begin_and_End_count_as_a_different_line()
+    {
+        var session = new ServiceSession { Delay = TimeSpan.FromSeconds(3) };
+        session.LoadLines(["Choir anthem"], includeBookends: true);
+        Assert.Equal(ServiceLineKind.Begin, session.Lines[0].Kind);
+        session.Select(1, T0);
+        using var choir = session.LeaveSignals.BeginRun(1);
+        session.MoveBy(1, T0 + TimeSpan.FromSeconds(1));
+        Assert.Equal(ServiceLineKind.End, session.CurrentLine!.Kind);
+        Assert.True(choir.Token.IsCancellationRequested);
+
+        using var end = session.LeaveSignals.BeginRun(session.CurrentIndex!.Value);
+        session.MoveBy(-2, T0 + TimeSpan.FromSeconds(2));
+        Assert.Equal(ServiceLineKind.Begin, session.CurrentLine.Kind);
+        Assert.True(end.Token.IsCancellationRequested);
+    }
+
+    [Fact]
+    public void A_run_registered_after_the_highlight_already_moved_starts_signaled()
+    {
+        var signals = new SequenceLeaveSignals();
+        signals.NotifyHighlight(1);
+        using var late = signals.BeginRun(0);
+        Assert.True(late.Token.IsCancellationRequested);
+
+        using var staying = signals.BeginRun(1);
+        Assert.False(staying.Token.IsCancellationRequested);
+        signals.NotifyHighlight(1);
+        Assert.False(staying.Token.IsCancellationRequested);
+
+        late.Dispose();
+        late.Dispose();
+        signals.NotifyHighlight(2);
+        Assert.True(staying.Token.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task Leave_signals_can_be_canceled_and_disposed_from_another_thread()
+    {
+        var signals = new SequenceLeaveSignals();
+        signals.NotifyHighlight(0);
+        var runs = Enumerable.Range(0, 32).Select(_ => signals.BeginRun(0)).ToArray();
+        var notify = Task.Run(() =>
+        {
+            for (var i = 0; i < 40; i++)
+            {
+                signals.NotifyHighlight(i % 2 == 0 ? 1 : 0);
+            }
+        });
+        var dispose = Task.Run(() =>
+        {
+            foreach (var run in runs)
+            {
+                run.Dispose();
+            }
+        });
+
+        await Task.WhenAny(Task.WhenAll(notify, dispose), Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.True(notify.IsCompletedSuccessfully);
+        Assert.True(dispose.IsCompletedSuccessfully);
+        signals.NotifyHighlight(3);
+    }
+
+    [Fact]
+    public void Mcp_moves_load_and_auto_advance_signal_leave()
+    {
+        var noon = new DateTimeOffset(2026, 12, 8, 12, 0, 0, TimeSpan.Zero);
+        var session = new ServiceSession { Delay = TimeSpan.FromSeconds(3) };
+        session.LoadCues(
+            [
+                new CueItem
+                {
+                    Text = "Choir",
+                    Order = 1,
+                    Scheduled = noon,
+                    Steps = [new ActionStep { Type = ActionStepType.Delay, Seconds = 300, EndEarlyOnLeave = true }]
+                },
+                new CueItem
+                {
+                    Text = "Prayer",
+                    Order = 2,
+                    Scheduled = noon.AddMinutes(5)
+                }
+            ],
+            triggers: null,
+            includeBookends: true);
+
+        // Begin is 0, Choir is 1, Prayer is 2, End is 3. next_item and previous_item use MoveBy.
+        session.Select(1, T0);
+        using var choir = session.LeaveSignals.BeginRun(1);
+        Assert.True(session.MoveBy(1, T0.AddSeconds(1)));
+        Assert.Equal(2, session.CurrentIndex);
+        Assert.True(choir.Token.IsCancellationRequested);
+
+        using var prayer = session.LeaveSignals.BeginRun(2);
+        Assert.True(session.MoveBy(-1, T0.AddSeconds(2)));
+        Assert.Equal(1, session.CurrentIndex);
+        Assert.True(prayer.Token.IsCancellationRequested);
+
+        // go_to_item uses Select.
+        using var backOnChoir = session.LeaveSignals.BeginRun(1);
+        session.Select(2, LineOption.Main, T0.AddSeconds(3));
+        Assert.True(backOnChoir.Token.IsCancellationRequested);
+
+        // Auto-advance highlights the index CueAutoAdvance picks, through Select.
+        using var onPrayer = session.LeaveSignals.BeginRun(2);
+        var due = CueAutoAdvance.IndexAt(session.Lines, noon.AddMinutes(5));
+        Assert.Equal(2, due);
+        Assert.False(onPrayer.Token.IsCancellationRequested);
+        session.Select(1, T0.AddSeconds(4));
+        Assert.True(onPrayer.Token.IsCancellationRequested);
+
+        using var waitingOnChoir = session.LeaveSignals.BeginRun(1);
+        var advanceTo = CueAutoAdvance.IndexAt(session.Lines, noon.AddMinutes(5));
+        Assert.NotNull(advanceTo);
+        session.Select(advanceTo.Value, LineOption.Main, T0.AddSeconds(5));
+        Assert.Equal(2, session.CurrentIndex);
+        Assert.True(waitingOnChoir.Token.IsCancellationRequested);
+
+        // load_cue_list replaces the list and clears the highlight.
+        using var stillThere = session.LeaveSignals.BeginRun(2);
+        session.LoadCues(
+            [new CueItem { Text = "Other", Order = 1 }],
+            triggers: null,
+            includeBookends: false);
+        Assert.Null(session.CurrentIndex);
+        Assert.True(stillThere.Token.IsCancellationRequested);
+    }
+
+    private static ServiceSession ChoirSession()
+    {
+        var session = new ServiceSession { Delay = TimeSpan.FromSeconds(3) };
+        session.LoadLines(
+            ["Choir anthem", "Prayer"],
+            [
+                new TriggerMapping
+                {
+                    Word = "Choir",
+                    Steps = [new ActionStep { Type = ActionStepType.Delay, Seconds = 300, EndEarlyOnLeave = true }],
+                    AltSteps = [new ActionStep { Type = ActionStepType.Obs, ObsAction = ObsActionType.StopRecord }]
+                },
+                new TriggerMapping { Word = "Prayer", Command = "Write-Output prayer" }
+            ]);
+        return session;
+    }
 }

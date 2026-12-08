@@ -22,6 +22,14 @@ public sealed class ServiceSession
 
     public TimeSpan Delay { get; set; } = TimeSpan.FromSeconds(AppConfig.DefaultDelaySeconds);
 
+    /// <summary>
+    /// Leave tokens for sequences started from the cue list. Signaled when the
+    /// highlight moves to a different line (arrows, click, Next/Prev, Begin/End,
+    /// MCP next/previous/go-to, auto-advance, or loading another cue list).
+    /// Main/Alt on the same line does not signal.
+    /// </summary>
+    public SequenceLeaveSignals LeaveSignals { get; } = new();
+
     public int? CurrentIndex { get; private set; }
 
     public IReadOnlyList<ServiceLine> Lines => _lines;
@@ -97,6 +105,7 @@ public sealed class ServiceSession
         }
 
         TriggerMatcher.ApplyConditions(_lines);
+        LeaveSignals.NotifyHighlight(null);
     }
 
     /// <summary>Loads cue items, including optional times and inline steps. Bookends are optional.</summary>
@@ -144,6 +153,7 @@ public sealed class ServiceSession
         }
 
         TriggerMatcher.ApplyConditions(_lines);
+        LeaveSignals.NotifyHighlight(null);
     }
 
     private static bool HasInlineSteps(CueItem item) =>
@@ -221,6 +231,7 @@ public sealed class ServiceSession
         {
             line.SelectedOption = option;
             StartHighlight(utcNow);
+            LeaveSignals.NotifyHighlight(index);
             return;
         }
 
@@ -229,6 +240,7 @@ public sealed class ServiceSession
         line.IsCurrent = true;
         line.SelectedOption = option;
         StartHighlight(utcNow);
+        LeaveSignals.NotifyHighlight(index);
     }
 
     private void StartHighlight(DateTime utcNow)
@@ -410,6 +422,7 @@ public sealed class ServiceSession
         CurrentIndex = null;
         _highlightStartedUtc = null;
         _committedThisHighlight = false;
+        LeaveSignals.NotifyHighlight(null);
     }
 
     private void LeaveCurrent()

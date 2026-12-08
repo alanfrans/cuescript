@@ -126,6 +126,65 @@ public class CueListTests
     }
 
     [Fact]
+    public void Inline_delay_can_end_early_on_leave()
+    {
+        var list = CueListParser.Parse("""
+            {
+              "items": [
+                {
+                  "text": "Choir",
+                  "steps": [ { "type": "Delay", "seconds": 300, "endEarlyOnLeave": true } ],
+                  "altSteps": [ { "type": "Delay", "seconds": 2, "endEarlyOnLeave": true } ]
+                },
+                {
+                  "text": "Prayer",
+                  "steps": [ { "type": "Delay", "seconds": 4, "endEarlyOnLeave": false } ]
+                }
+              ]
+            }
+            """, "memory", Clock);
+
+        var choirSteps = list.Items[0].Steps;
+        var choirAlt = list.Items[0].AltSteps;
+        var prayerSteps = list.Items[1].Steps;
+        Assert.NotNull(choirSteps);
+        Assert.NotNull(choirAlt);
+        Assert.NotNull(prayerSteps);
+        Assert.True(choirSteps[0].EndEarlyOnLeave);
+        Assert.Equal(300, choirSteps[0].Seconds);
+        Assert.Equal("Delay 300 seconds (ends early if you move on)", choirSteps[0].Describe());
+        Assert.True(choirAlt[0].EndEarlyOnLeave);
+        Assert.False(prayerSteps[0].EndEarlyOnLeave);
+
+        var session = new ServiceSession();
+        session.LoadCues(list.Items, triggers: null, includeBookends: false);
+        var choirTrigger = session.Lines[0].Trigger;
+        Assert.NotNull(choirTrigger);
+        var main = choirTrigger.Mapping.GetEffectiveSteps()[0];
+        var alt = choirTrigger.Mapping.GetEffectiveAltSteps()[0];
+        Assert.True(main.EndEarlyOnLeave);
+        Assert.True(alt.EndEarlyOnLeave);
+        Assert.False(session.Lines[1].Trigger!.Mapping.GetEffectiveSteps()[0].EndEarlyOnLeave);
+
+        var json = CueListResourceWriter.Write(list);
+        Assert.Equal(2, CountOf(json, "endEarlyOnLeave"));
+        Assert.Contains("\"endEarlyOnLeave\":true", json, StringComparison.Ordinal);
+    }
+
+    private static int CountOf(string text, string value)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += value.Length;
+        }
+
+        return count;
+    }
+
+    [Fact]
     public void Auto_advance_highlights_the_latest_due_cue_and_keeps_ties()
     {
         var noon = new DateTimeOffset(2026, 12, 8, 12, 0, 0, TimeSpan.Zero);
