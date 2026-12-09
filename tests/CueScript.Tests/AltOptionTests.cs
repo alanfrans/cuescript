@@ -25,8 +25,8 @@ public class AltOptionTests
         var session = new ServiceSession { Delay = TimeSpan.FromSeconds(3) };
         session.LoadLines(
             [
-                "Song #142 Worthy, You Are Worthy",
-                "Song #175 O Come, O Come Emmanuel",
+                "Song #1 Opening Song",
+                "Song #2 Second Song",
                 "Prayer"
             ],
             TriggersWithAlt());

@@ -9,7 +9,7 @@ public class BeginEndTests
     {
         var session = new ServiceSession { Delay = TimeSpan.FromSeconds(3) };
         session.LoadLines(
-            ["Welcome", "Song #142", "Begin", "End"],
+            ["Welcome", "Song #1", "Begin", "End"],
             triggers: null,
             includeBookends: true);
 
@@ -19,7 +19,7 @@ public class BeginEndTests
         Assert.True(session.Lines[0].IsBookend);
         Assert.Equal("Welcome", session.Lines[1].Text);
         Assert.Equal(ServiceLineKind.Item, session.Lines[1].Kind);
-        Assert.Equal("Song #142", session.Lines[2].Text);
+        Assert.Equal("Song #1", session.Lines[2].Text);
         Assert.Equal("Begin", session.Lines[3].Text);
         Assert.Equal(ServiceLineKind.Item, session.Lines[3].Kind);
         Assert.Equal("End", session.Lines[4].Text);
@@ -38,7 +38,7 @@ public class BeginEndTests
         var document = BulletinParser.Parse("""
             TITLE: Test
             Welcome
-            Song #142
+            Song #1
             """, "memory");
         Assert.DoesNotContain(document.Lines, line => line.Equals("Begin", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(document.Lines, line => line.Equals("End", StringComparison.OrdinalIgnoreCase));
@@ -135,7 +135,7 @@ public class BeginEndTests
               },
               "end": {
                 "steps": [
-                  { "type": "Open", "path": "C:\\camera\\MainPos6.bat" }
+                  { "type": "Open", "path": "C:\\show\\closing.bat" }
                 ],
                 "altSteps": [
                   { "type": "Delay", "seconds": 1 }
@@ -145,7 +145,7 @@ public class BeginEndTests
             }
             """);
         Assert.Equal("Front Camera", Assert.Single(config.Begin.Steps).ObsScene);
-        Assert.Equal(@"C:\camera\MainPos6.bat", Assert.Single(config.End.Steps).Path);
+        Assert.Equal(@"C:\show\closing.bat", Assert.Single(config.End.Steps).Path);
         Assert.True(config.End.HasAltScript);
         Assert.Equal(1, config.End.AltSteps[0].Seconds);
 
@@ -153,7 +153,7 @@ public class BeginEndTests
         Assert.Equal("Begin", reloaded.Begin.Word);
         Assert.Equal("End", reloaded.End.Word);
         Assert.Equal("Front Camera", reloaded.Begin.Steps[0].ObsScene);
-        Assert.Equal(@"C:\camera\MainPos6.bat", reloaded.End.Steps[0].Path);
+        Assert.Equal(@"C:\show\closing.bat", reloaded.End.Steps[0].Path);
         Assert.Equal(1, reloaded.End.AltSteps[0].Seconds);
     }
 

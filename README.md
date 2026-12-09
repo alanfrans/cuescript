@@ -96,6 +96,21 @@ Older config files that still use a single `obsAction` / `scriptPath` (and `altS
 - **autoAdvanceByTime** — optional, default `false`.
 - **webPageUrl** — optional page for the Web page tab and for **Import page**. Leave it empty and the tab shows an empty state.
 - **obs** — `host` (default `localhost`), `port` (default `4455`), and `password`. The password is stored in `config.json`. It is never written to the on-screen log.
+- **timeouts** — optional. A missing key keeps the default, and a value below 1 is treated as that default, so an older `config.json` behaves the same.
+  - `obsRequestSeconds` (8) — how long to wait for OBS to connect or answer.
+  - `obsReconnectInitialMilliseconds` (2000) and `obsReconnectMaxMilliseconds` (15000) — reconnect backoff.
+  - `obsCloseSeconds` (1) — how long to wait when closing the OBS socket.
+  - `cameraHttpSeconds` (5) — camera HTTP timeout. Script Maker uses the same value.
+  - `mixerConnectSeconds` (5) — mixer websocket connect timeout.
+  - `mixerMuteGroupWaitMilliseconds` (400) — how long to wait for the mixer to report the mute-group mask.
+  - `bulletinFetchSeconds` (20) — web-page download timeout.
+  - `recordingFileSeconds` (30) — how long to wait for a recording file and to retry a locked rename.
+  - `recordingPollMilliseconds` (1000) — pause between those retries.
+  - `recordingRemuxWatchSeconds` (120) — how long to watch for a remuxed mp4.
+  - `recordingRemuxPollMilliseconds` (2000) — pause between remux checks.
+  - `mcpHttpSeconds` (60) — timeout for the `--mcp-stdio` bridge when it calls the loopback server.
+- **cameras[].port** — HTTP port, default `80`. Port 80 is left off the URL (`http://192.168.1.100/...`).
+- **mixer.port** — websocket port, default `80`. Port 80 is left off (`ws://192.168.1.50`). Set in **Cameras and mixer…** with the camera HTTP port.
 - **nameRecordings** and **recordingNameFormat** — when recording is renamed, the format can include `{date}`, `{time}`, `{item}`, `{option}`, and `{trigger}`. The default is `{date} {item}`.
 
 ### Settings
@@ -114,9 +129,11 @@ The camera list starts empty. Add cameras in **Settings → Cameras and mixer…
 
 ```json
 "cameras": [
-  { "name": "Wide", "type": "PTZOptics", "ip": "", "user": "", "password": "" }
+  { "name": "Wide", "type": "Fomaku", "ip": "192.168.1.100", "port": 80, "user": "", "password": "" },
+  { "name": "Main", "type": "PTZOptics", "ip": "192.168.1.101", "port": 80, "user": "", "password": "" },
+  { "name": "Side", "type": "PTZOptics", "ip": "192.168.1.102", "port": 80, "user": "", "password": "" }
 ],
-"mixer": { "ip": "" }
+"mixer": { "ip": "192.168.1.50", "port": 80 }
 ```
 
 ```json
@@ -262,4 +279,4 @@ On Linux the tests (the Core library) run; the WinForms app is built with `Enabl
 
 ## License
 
-MIT. Copyright (c) 2026 Alan Frans.
+[MIT](LICENSE). Copyright (c) 2026 Alan Frans.

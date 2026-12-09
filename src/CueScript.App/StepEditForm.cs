@@ -184,7 +184,7 @@ internal sealed partial class StepEditForm : Form
                 }
 
                 _cameraActionBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-                _presetBox = Num(step.Preset, 0, 254, 0);
+                _presetBox = Num(step.Preset, CameraProtocol.PresetMinimum, CameraProtocol.PresetMaximum, 0);
                 _directionBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
                 foreach (var direction in Enum.GetValues<PanTiltDirection>())
                 {
@@ -192,9 +192,9 @@ internal sealed partial class StepEditForm : Form
                 }
 
                 _directionBox.SelectedIndex = (int)step.Direction;
-                _panSpeedBox = Num(step.PanSpeed == 0 ? 5 : step.PanSpeed, 0, 100, 0);
-                _tiltSpeedBox = Num(step.TiltSpeed == 0 ? 5 : step.TiltSpeed, 1, 20, 0);
-                _zoomSpeedBox = Num(step.ZoomSpeed, 0, 254, 0);
+                _panSpeedBox = Num(step.PanSpeed == 0 ? 5 : step.PanSpeed, CameraProtocol.FomakuSpeedMinimum, CameraProtocol.FomakuPanSpeedMaximum, 0);
+                _tiltSpeedBox = Num(step.TiltSpeed == 0 ? 5 : step.TiltSpeed, CameraProtocol.PtzTiltSpeedMinimum, CameraProtocol.PtzTiltSpeedMaximum, 0);
+                _zoomSpeedBox = Num(step.ZoomSpeed, CameraProtocol.FomakuSpeedMinimum, CameraProtocol.FomakuZoomSpeedMaximum, 0);
                 _moveSecondsBox = Num((decimal)step.Seconds, 0, 600, 1);
                 _panPosBox = new TextBox { Text = step.PanPositionHex ?? "0000" };
                 _tiltPosBox = new TextBox { Text = step.TiltPositionHex ?? "0000" };

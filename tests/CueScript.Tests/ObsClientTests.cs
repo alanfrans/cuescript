@@ -19,7 +19,7 @@ public class ObsClientTests
 
         Assert.Equal("30.2.2", info.ObsStudioVersion);
         Assert.Equal("5.5.2", info.ObsWebSocketVersion);
-        Assert.Equal(new[] { "Worship", "Sermon", "Announcements" }, info.Scenes);
+        Assert.Equal(new[] { "Program", "Message", "Announcements" }, info.Scenes);
         Assert.Equal(ObsAuth.ProtocolExampleAuthentication, server.LastIdentifyAuthentication);
         Assert.Contains("GetVersion", server.ReceivedRequestTypes);
         Assert.Contains("GetSceneList", server.ReceivedRequestTypes);
@@ -58,7 +58,7 @@ public class ObsClientTests
             {
                 Word = "Song",
                 ObsAction = ObsActionType.SetCurrentProgramScene,
-                ObsScene = "Worship"
+                ObsScene = "Program"
             },
             logs.Add);
 
@@ -67,12 +67,12 @@ public class ObsClientTests
             {
                 Word = "Announcements",
                 ObsAction = ObsActionType.ShowSource,
-                ObsScene = "Worship",
+                ObsScene = "Program",
                 ObsSource = "Lower Third"
             },
             logs.Add);
 
-        Assert.Contains(logs, line => line.Contains("Worship", StringComparison.Ordinal));
+        Assert.Contains(logs, line => line.Contains("Program", StringComparison.Ordinal));
         Assert.Contains(logs, line => line.Contains("Lower Third", StringComparison.Ordinal));
         Assert.Contains("SetCurrentProgramScene", server.ReceivedRequestTypes);
         Assert.Contains("GetSceneItemId", server.ReceivedRequestTypes);
@@ -121,8 +121,8 @@ public class ObsClientTests
     {
         var session = new ServiceSession { Delay = TimeSpan.Zero };
         session.LoadLines(
-            ["Song #142 Worthy, You Are Worthy"],
-            [new TriggerMapping { Word = "Song", ObsAction = ObsActionType.SetCurrentProgramScene, ObsScene = "Worship" }]);
+            ["Song #1 Opening Song"],
+            [new TriggerMapping { Word = "Song", ObsAction = ObsActionType.SetCurrentProgramScene, ObsScene = "Program" }]);
         Assert.True(session.Lines[0].HasObsAction);
         Assert.True(session.Lines[0].HasAction);
         Assert.False(session.Lines[0].HasScript);

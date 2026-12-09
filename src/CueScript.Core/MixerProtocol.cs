@@ -27,7 +27,17 @@ public static class MixerProtocol
 {
     public const string UntestedNote = "Untested on a real Ui16.";
 
-    public static string WebSocketUrl(string ip) => "ws://" + ip.Trim();
+    /// <summary>Port 80 is omitted so the URL stays <c>ws://ip</c>.</summary>
+    public static string WebSocketUrl(string ip, int port = MixerSettings.DefaultPort)
+    {
+        var host = ip.Trim();
+        if (port is > 0 and <= 65535 && port != MixerSettings.DefaultPort)
+        {
+            return "ws://" + host + ":" + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return "ws://" + host;
+    }
 
     public static string Frame(string message) => "3:::" + message;
 

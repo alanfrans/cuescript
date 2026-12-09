@@ -41,10 +41,12 @@ static class Program
                 AutoFlush = true,
                 NewLine = "\n"
             };
+            var config = AppConfig.LoadOrDefault(AppContext.BaseDirectory);
             return McpStdioBridge.RunAsync(
                 input,
                 output,
-                () => McpStdioBridge.EndpointFromConfig(AppContext.BaseDirectory)).GetAwaiter().GetResult();
+                () => McpStdioBridge.EndpointFromConfig(AppContext.BaseDirectory),
+                httpTimeout: TimeSpan.FromSeconds(config.Timeouts.McpHttpSeconds)).GetAwaiter().GetResult();
         }
         catch (Exception ex)
         {

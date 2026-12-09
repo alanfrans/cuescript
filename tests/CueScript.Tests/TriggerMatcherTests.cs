@@ -8,7 +8,7 @@ public class TriggerMatcherTests
     [Fact]
     public void Matches_case_insensitively()
     {
-        var match = TriggerMatcher.Match("SONG #142 Worthy, You Are Worthy", Triggers("Song"));
+        var match = TriggerMatcher.Match("SONG #1 Opening Song", Triggers("Song"));
         Assert.NotNull(match);
         Assert.Equal("Song", match!.Word);
     }
@@ -23,26 +23,26 @@ public class TriggerMatcherTests
     [Fact]
     public void Matches_a_phrase_as_a_whole()
     {
-        var triggers = Triggers("God's People", "God");
-        var match = TriggerMatcher.Match("God's People Greet One Another", triggers);
+        var triggers = Triggers("Team Leads", "Team");
+        var match = TriggerMatcher.Match("Team Leads Greet One Another", triggers);
         Assert.NotNull(match);
-        Assert.Equal("God's People", match!.Word);
+        Assert.Equal("Team Leads", match!.Word);
     }
 
     [Fact]
     public void Normalizes_typographic_apostrophes()
     {
-        var line = "God\u2019s People Greet One Another";
-        var match = TriggerMatcher.Match(line, Triggers("God's People"));
+        var line = "Team\u2019s Notes";
+        var match = TriggerMatcher.Match(line, Triggers("Team's Notes"));
         Assert.NotNull(match);
-        Assert.Equal("God's People", match!.Word);
+        Assert.Equal("Team's Notes", match!.Word);
     }
 
     [Fact]
     public void First_trigger_in_config_order_wins()
     {
-        var triggers = Triggers("Song", "Worthy");
-        var match = TriggerMatcher.Match("Song #142 Worthy, You Are Worthy", triggers);
+        var triggers = Triggers("Song", "Opening");
+        var match = TriggerMatcher.Match("Song #1 Opening Song", triggers);
         Assert.NotNull(match);
         Assert.Equal("Song", match!.Word);
         Assert.Equal(0, match.TriggerIndex);
@@ -53,7 +53,7 @@ public class TriggerMatcherTests
     {
         var triggers = Triggers("Scripture", "Message", "Sermon");
         var match = TriggerMatcher.Match(
-            "Message: A Great Light Dawned: The Hope of the Child-King (Isaiah 9:1-7)",
+            "Message: Sample Topic (part 1)",
             triggers);
         Assert.NotNull(match);
         Assert.Equal("Message", match!.Word);
@@ -63,7 +63,7 @@ public class TriggerMatcherTests
     [Fact]
     public void Returns_null_when_nothing_matches()
     {
-        Assert.Null(TriggerMatcher.Match("Our God Draws Near to Us", Triggers("Song", "Message")));
+        Assert.Null(TriggerMatcher.Match("Reading", Triggers("Song", "Message")));
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public class TriggerMatcherTests
     [Fact]
     public void Matches_word_before_punctuation()
     {
-        Assert.NotNull(TriggerMatcher.Match("Message: A Great Light Dawned", Triggers("Message")));
-        Assert.NotNull(TriggerMatcher.Match("Worship Through Offerings:", Triggers("Offerings")));
+        Assert.NotNull(TriggerMatcher.Match("Message: Sample Topic", Triggers("Message")));
+        Assert.NotNull(TriggerMatcher.Match("Time for Offerings:", Triggers("Offerings")));
     }
 }

@@ -48,13 +48,19 @@ public static class McpStdioBridge
         TextWriter output,
         Func<McpClientEndpoint> endpointFactory,
         McpForwardAsync? forward = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        TimeSpan? httpTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(endpointFactory);
 
-        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        using var client = new HttpClient
+        {
+            Timeout = httpTimeout is { } limit && limit > TimeSpan.Zero
+                ? limit
+                : TimeSpan.FromSeconds(TimeoutSettings.DefaultMcpHttpSeconds)
+        };
         client.DefaultRequestHeaders.ExpectContinue = false;
         forward ??= (url, token, body, ct) => HttpForwardAsync(client, url, token, body, ct);
 

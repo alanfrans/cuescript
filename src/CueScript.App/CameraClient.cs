@@ -10,12 +10,13 @@ internal static class CameraClient
         ActionStep step,
         IReadOnlyList<CameraDevice> cameras,
         Action<string> log,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TimeSpan? httpTimeout = null)
     {
         var requests = CameraProtocol.BuildRequests(step, cameras);
         foreach (var request in requests)
         {
-            await SendAsync(request, log, cancellationToken).ConfigureAwait(false);
+            await SendAsync(request, log, cancellationToken, httpTimeout).ConfigureAwait(false);
             if (request.WaitAfterSeconds > 0)
             {
                 await Task.Delay(TimeSpan.FromSeconds(request.WaitAfterSeconds), cancellationToken).ConfigureAwait(false);
@@ -23,7 +24,11 @@ internal static class CameraClient
         }
     }
 
-    private static async Task SendAsync(CameraHttpRequest request, Action<string> log, CancellationToken cancellationToken)
+    private static async Task SendAsync(
+        CameraHttpRequest request,
+        Action<string> log,
+        CancellationToken cancellationToken,
+        TimeSpan? httpTimeout)
     {
         using var handler = new HttpClientHandler();
         if (request.UseDigest && !string.IsNullOrEmpty(request.User))
@@ -34,7 +39,10 @@ internal static class CameraClient
             handler.Credentials = cache;
         }
 
-        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+        var timeout = httpTimeout is { } limit && limit > TimeSpan.Zero
+            ? limit
+            : TimeSpan.FromSeconds(TimeoutSettings.DefaultCameraHttpSeconds);
+        using var client = new HttpClient(handler) { Timeout = timeout };
         log("Camera " + request.CameraName + ": " + request.Method + " " + request.Url);
         using var message = new HttpRequestMessage(new HttpMethod(request.Method), request.Url);
         if (request.Method == "POST")

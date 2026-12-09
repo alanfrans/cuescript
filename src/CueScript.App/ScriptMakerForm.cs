@@ -8,6 +8,8 @@ internal sealed class ScriptMakerForm : Form
 {
     private readonly IReadOnlyList<CameraDevice> _cameras;
     private readonly string _mixerIp;
+    private readonly int _mixerPort;
+    private readonly int _cameraHttpSeconds;
     private readonly StepListEditor _steps;
     private readonly ComboBox _format = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
     private readonly CheckBox _includeLogin = new() { Text = "Include login in script", AutoSize = true };
@@ -21,11 +23,18 @@ internal sealed class ScriptMakerForm : Form
         Font = new Font("Consolas", 10F)
     };
 
-    public ScriptMakerForm(IReadOnlyList<CameraDevice> cameras, string mixerIp, Func<ActionStep, Task> testRunner)
+    public ScriptMakerForm(
+        IReadOnlyList<CameraDevice> cameras,
+        string mixerIp,
+        Func<ActionStep, Task> testRunner,
+        int mixerPort = MixerSettings.DefaultPort,
+        int cameraHttpSeconds = TimeoutSettings.DefaultCameraHttpSeconds)
     {
         Load += (_, _) => { Theme.Apply(this); DialogChrome.Apply(this); };
         _cameras = cameras;
         _mixerIp = mixerIp;
+        _mixerPort = mixerPort is >= 1 and <= 65535 ? mixerPort : MixerSettings.DefaultPort;
+        _cameraHttpSeconds = cameraHttpSeconds < 1 ? TimeoutSettings.DefaultCameraHttpSeconds : cameraHttpSeconds;
         Text = "Script Maker";
         Width = 1100;
         Height = 700;
@@ -110,9 +119,10 @@ internal sealed class ScriptMakerForm : Form
             return ScriptExporter.Build(
                 _steps.Steps,
                 _cameras,
-                new MixerSettings { Ip = _mixerIp },
+                new MixerSettings { Ip = _mixerIp, Port = _mixerPort },
                 CurrentFormat(),
-                _includeLogin.Checked);
+                _includeLogin.Checked,
+                _cameraHttpSeconds);
         }
         catch (Exception ex)
         {

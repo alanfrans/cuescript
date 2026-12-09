@@ -34,7 +34,7 @@ internal sealed class FakeObsWebSocketServer : IAsyncDisposable
 
     public string WebSocketVersion { get; init; } = "5.5.2";
 
-    public List<string> Scenes { get; } = ["Worship", "Sermon", "Announcements"];
+    public List<string> Scenes { get; } = ["Program", "Message", "Announcements"];
 
     public ConcurrentQueue<string> ReceivedRequestTypes { get; } = new();
 

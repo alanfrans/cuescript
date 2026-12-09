@@ -13,8 +13,8 @@ public sealed class BulletinClient : IBulletinClient, IDisposable
     private readonly HttpClient _http;
     private readonly bool _ownsClient;
 
-    public BulletinClient()
-        : this(CreateDefaultClient(), ownsClient: true)
+    public BulletinClient(TimeSpan? timeout = null)
+        : this(CreateDefaultClient(timeout ?? TimeSpan.FromSeconds(TimeoutSettings.DefaultBulletinFetchSeconds)), ownsClient: true)
     {
     }
 
@@ -45,11 +45,11 @@ public sealed class BulletinClient : IBulletinClient, IDisposable
         }
     }
 
-    private static HttpClient CreateDefaultClient()
+    private static HttpClient CreateDefaultClient(TimeSpan timeout)
     {
         var client = new HttpClient
         {
-            Timeout = TimeSpan.FromSeconds(20)
+            Timeout = timeout
         };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("CueScript/2.0");
         return client;

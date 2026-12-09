@@ -30,7 +30,19 @@ public sealed class ObsClient : IAsyncDisposable
             : null;
     }
 
-    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(8);
+    public const int AuthenticationFailedCloseCode = 4009;
+
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(TimeoutSettings.DefaultObsRequestSeconds);
+
+    public TimeSpan RequestTimeout { get; set; } = DefaultTimeout;
+
+    public TimeSpan ReconnectInitialDelay { get; set; } = TimeSpan.FromMilliseconds(TimeoutSettings.DefaultObsReconnectInitialMilliseconds);
+
+    public TimeSpan ReconnectMaxDelay { get; set; } = TimeSpan.FromMilliseconds(TimeoutSettings.DefaultObsReconnectMaxMilliseconds);
+
+    public TimeSpan CloseTimeout { get; set; } = TimeSpan.FromSeconds(TimeoutSettings.DefaultObsCloseSeconds);
+
+    private static readonly TimeSpan ReceiveDrainTimeout = TimeSpan.FromMilliseconds(500);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<ObsRequestResponse>> _pending = new();
@@ -81,7 +93,7 @@ public sealed class ObsClient : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(DefaultTimeout);
+        timeout.CancelAfter(RequestTimeout);
         await _gate.WaitAsync(timeout.Token).ConfigureAwait(false);
         try
         {
@@ -367,7 +379,7 @@ public sealed class ObsClient : IAsyncDisposable
             var json = ObsProtocol.BuildRequest(requestType, requestId, requestData);
             await SendTextAsync(socket, json, cancellationToken).ConfigureAwait(false);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(DefaultTimeout);
+            timeout.CancelAfter(RequestTimeout);
             await using var registration = timeout.Token.Register(() => tcs.TrySetCanceled(timeout.Token));
             return await tcs.Task.ConfigureAwait(false);
         }
@@ -460,7 +472,7 @@ public sealed class ObsClient : IAsyncDisposable
         var cts = _reconnectCts;
         _ = Task.Run(async () =>
         {
-            var delay = 2000;
+            var delay = ReconnectInitialDelay;
             while (!_disposed && _autoReconnect && !IsConnected && cts is { IsCancellationRequested: false })
             {
                 try
@@ -475,7 +487,8 @@ public sealed class ObsClient : IAsyncDisposable
                 }
                 catch
                 {
-                    delay = Math.Min(delay * 2, 15000);
+                    var doubled = TimeSpan.FromMilliseconds(delay.TotalMilliseconds * 2);
+                    delay = doubled > ReconnectMaxDelay ? ReconnectMaxDelay : doubled;
                 }
             }
         }, CancellationToken.None);
@@ -515,7 +528,7 @@ public sealed class ObsClient : IAsyncDisposable
             {
                 if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
                 {
-                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+                    using var timeout = new CancellationTokenSource(CloseTimeout);
                     await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "closing", timeout.Token)
                         .ConfigureAwait(false);
                 }
@@ -532,7 +545,7 @@ public sealed class ObsClient : IAsyncDisposable
         {
             try
             {
-                await Task.WhenAny(receive, Task.Delay(500)).ConfigureAwait(false);
+                await Task.WhenAny(receive, Task.Delay(ReceiveDrainTimeout)).ConfigureAwait(false);
             }
             catch
             {
@@ -574,7 +587,7 @@ public sealed class ObsClient : IAsyncDisposable
             {
                 var status = socket.CloseStatus;
                 var description = socket.CloseStatusDescription ?? string.Empty;
-                if ((int?)status == 4009 ||
+                if ((int?)status == AuthenticationFailedCloseCode ||
                     description.Contains("Authentication", StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidOperationException(
@@ -639,7 +652,7 @@ public sealed class ObsClient : IAsyncDisposable
         }
 
         var close = FindCloseStatus(exception);
-        if (close == 4009)
+        if (close == AuthenticationFailedCloseCode)
         {
             return "OBS authentication failed. Check the WebSocket password in Settings.";
         }
@@ -657,9 +670,9 @@ public sealed class ObsClient : IAsyncDisposable
             }
 
             var text = current.Message;
-            if (text.Contains("4009", StringComparison.Ordinal))
+            if (text.Contains(AuthenticationFailedCloseCode.ToString(), StringComparison.Ordinal))
             {
-                return 4009;
+                return AuthenticationFailedCloseCode;
             }
         }
 
