@@ -1,0 +1,10 @@
+{
+  "title": "Sample show",
+  "items": [
+    { "order": 1, "text": "Pre-show", "time": "18:30" },
+    { "order": 2, "text": "Welcome", "time": "19:00" },
+    { "order": 3, "text": "Segment 1", "time": "19:05", "duration": "15:00" },
+    { "order": 4, "text": "Break" },
+    { "order": 5, "text": "Closing", "time": "20:00" }
+  ]
+}

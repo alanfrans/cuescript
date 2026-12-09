@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>12</LangVersion>
+    <RootNamespace>CueScript.App</RootNamespace>
+    <AssemblyName>CueScript</AssemblyName>
+    <Product>CueScript</Product>
+    <Version>2.0.0</Version>
+    <Authors>Alan Frans</Authors>
+    <Copyright>Copyright (c) 2026 Alan Frans</Copyright>
+    <Description>Windows app that steps through a cue list and runs actions after a highlight delay.</Description>
+    <ApplicationTitle>CueScript</ApplicationTitle>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CueScript.Core\CueScript.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\samples\config.json" Link="config.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\samples\scripts\**\*" Link="scripts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\samples\cue-list.json" Link="cue-list.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\samples\cues.txt" Link="cues.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

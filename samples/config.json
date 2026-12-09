@@ -1,6 +1,7 @@
 {
-  "bulletinUrl": "https://bulletin.lpcc.us",
   "delaySeconds": 3,
+  "autoAdvanceByTime": false,
+  "webPageUrl": "",
   "obs": {
     "host": "localhost",
     "port": 4455,
@@ -8,129 +9,64 @@
   },
   "triggers": [
     {
-      "word": "Opening",
+      "word": "Pre-show",
       "steps": [
         {
           "type": "Obs",
           "obsAction": "SetCurrentProgramScene",
-          "obsScene": "Front Camera"
-        },
-        {
-          "type": "Open",
-          "path": "C:\\camera\\FrontCamPos0.bat"
-        },
-        {
-          "type": "Delay",
-          "seconds": 3
-        },
-        {
-          "type": "Obs",
-          "obsAction": "SetCurrentProgramScene",
-          "obsScene": "Front Camera"
-        },
-        {
-          "type": "Open",
-          "path": "C:\\camera\\MainPos6.bat"
-        },
-        {
-          "type": "Delay",
-          "seconds": 1
-        },
-        {
-          "type": "Obs",
-          "obsAction": "SetCurrentProgramScene",
-          "obsScene": "Main Camera"
+          "obsScene": "Wide"
         }
       ]
     },
     {
-      "word": "Song",
+      "word": "Welcome",
+      "steps": [
+        {
+          "type": "Obs",
+          "obsAction": "SetCurrentProgramScene",
+          "obsScene": "Host"
+        },
+        {
+          "type": "PowerShell",
+          "scriptPath": "scripts/example-cue.ps1"
+        }
+      ]
+    },
+    {
+      "word": "Segment",
       "firstOfSeries": true,
       "steps": [
         {
           "type": "Obs",
           "obsAction": "SetCurrentProgramScene",
-          "obsScene": "Worship"
-        },
-        {
-          "type": "PowerShell",
-          "scriptPath": "scripts/example-song.ps1"
+          "obsScene": "Program"
         }
       ]
     },
     {
-      "word": "Message",
+      "word": "Break",
       "steps": [
         {
           "type": "Obs",
           "obsAction": "SetCurrentProgramScene",
-          "obsScene": "Sermon"
-        },
-        {
-          "type": "PowerShell",
-          "scriptPath": "scripts/example-sermon.ps1"
+          "obsScene": "Holding"
         }
       ]
     },
     {
-      "word": "Sermon",
+      "word": "Closing",
       "steps": [
         {
           "type": "Obs",
           "obsAction": "SetCurrentProgramScene",
-          "obsScene": "Sermon"
-        },
-        {
-          "type": "PowerShell",
-          "scriptPath": "scripts/example-sermon.ps1"
-        }
-      ]
-    },
-    {
-      "word": "Scripture",
-      "steps": [
-        {
-          "type": "PowerShell",
-          "scriptPath": "scripts/example-scripture.ps1"
-        }
-      ]
-    },
-    {
-      "word": "Announcements",
-      "steps": [
-        {
-          "type": "PowerShell",
-          "command": "Write-Output \"Announcements (placeholder — point this at an OBS scene if you want)\""
+          "obsScene": "Wide"
         }
       ]
     }
   ],
-  "cameras": [
-    {
-      "name": "Front",
-      "type": "Fomaku",
-      "ip": "192.168.0.110",
-      "user": "",
-      "password": ""
-    },
-    {
-      "name": "Main",
-      "type": "PTZOptics",
-      "ip": "192.168.0.56",
-      "user": "",
-      "password": ""
-    },
-    {
-      "name": "Side",
-      "type": "PTZOptics",
-      "ip": "192.168.0.111",
-      "user": "",
-      "password": ""
-    }
-  ],
+  "cameras": [],
   "mixer": {
     "ip": ""
   },
-  "theme": "dark",
-  "bulletinPageUrl": "https://bulletin.lpcc.us"
+  "theme": "dark"
 }
