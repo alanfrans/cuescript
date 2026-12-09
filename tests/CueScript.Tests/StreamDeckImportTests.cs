@@ -6,7 +6,7 @@ public class StreamDeckImportTests
     // Delay is milliseconds. Open uses Settings.path. OBS scene uses Settings.sceneName.
     private const string V2OpeningManifest = """
         {
-          "Name": "Balcony",
+          "Name": "Sample",
           "Actions": {
             "0,0": {
               "ActionID": "com.elgato.streamdeck.multiactions.routine",
@@ -17,11 +17,11 @@ public class StreamDeckImportTests
                 "Routine": [
                   {
                     "ActionID": "com.elgato.obsstudio.scene",
-                    "Settings": { "sceneName": "turn to audience cam" }
+                    "Settings": { "sceneName": "Wide" }
                   },
                   {
                     "ActionID": "com.elgato.streamdeck.system.open",
-                    "Settings": { "path": "c:\\camera\\frontcampos0.bat", "openInBrowser": false }
+                    "Settings": { "path": "c:\\show\\wide-preset.bat", "openInBrowser": false }
                   },
                   {
                     "ActionID": "com.elgato.streamdeck.multiactions.delay",
@@ -29,11 +29,11 @@ public class StreamDeckImportTests
                   },
                   {
                     "UUID": "com.elgato.obsstudio.scene",
-                    "Settings": { "scene": "turn to audience cam" }
+                    "Settings": { "scene": "Wide" }
                   },
                   {
                     "UUID": "com.elgato.streamdeck.system.open",
-                    "Settings": { "path": "c:\\camera\\MainPos6.bat" }
+                    "Settings": { "path": "c:\\show\\main-preset.bat" }
                   },
                   {
                     "UUID": "com.elgato.streamdeck.multiactions.delay",
@@ -41,7 +41,7 @@ public class StreamDeckImportTests
                   },
                   {
                     "ActionID": "com.elgato.obsstudio.scene",
-                    "Settings": { "sceneName": "Speaker" }
+                    "Settings": { "sceneName": "Host" }
                   },
                   {
                     "ActionID": "com.elgato.streamdeck.system.hotkey",
@@ -64,10 +64,10 @@ public class StreamDeckImportTests
               "Name": "Welcome",
               "Settings": {
                 "Routine": [
-                  { "UUID": "com.elgato.obsstudio.scene", "Settings": { "sceneName": "Worship" } }
+                  { "UUID": "com.elgato.obsstudio.scene", "Settings": { "sceneName": "Program" } }
                 ],
                 "RoutineAlt": [
-                  { "UUID": "com.elgato.streamdeck.system.open", "Settings": { "path": "c:\\camera\\alt.bat" } }
+                  { "UUID": "com.elgato.streamdeck.system.open", "Settings": { "path": "c:\\show\\alt.bat" } }
                 ]
               }
             }
@@ -86,7 +86,7 @@ public class StreamDeckImportTests
                   "States": [ { "Title": "SwitchCam" } ],
                   "Settings": {
                     "routine": [
-                      { "UUID": "com.elgato.obsstudio.scene", "Settings": { "SceneName": "Speaker" } }
+                      { "UUID": "com.elgato.obsstudio.scene", "Settings": { "SceneName": "Host" } }
                     ]
                   }
                 }
@@ -99,19 +99,19 @@ public class StreamDeckImportTests
     [Fact]
     public void V2_routine_maps_opening_steps_and_keeps_unknown_actions_as_skipped()
     {
-        var result = StreamDeckProfileImporter.ImportManifestJson(V2OpeningManifest, @"C:\fake\Balcony.sdProfile\manifest.json");
+        var result = StreamDeckProfileImporter.ImportManifestJson(V2OpeningManifest, @"C:\fake\Sample.sdProfile\manifest.json");
         var opening = Assert.Single(result.MultiActions);
         Assert.Equal("Opening", opening.Title);
         Assert.Equal(8, opening.Steps.Count);
 
         Assert.Equal(ActionStepType.Obs, opening.Steps[0].Step.Type);
-        Assert.Equal("turn to audience cam", opening.Steps[0].Step.ObsScene);
-        Assert.Equal(@"c:\camera\frontcampos0.bat", opening.Steps[1].Step.Path);
+        Assert.Equal("Wide", opening.Steps[0].Step.ObsScene);
+        Assert.Equal(@"c:\show\wide-preset.bat", opening.Steps[1].Step.Path);
         Assert.Equal(3, opening.Steps[2].Step.Seconds);
-        Assert.Equal("turn to audience cam", opening.Steps[3].Step.ObsScene);
-        Assert.Equal(@"c:\camera\MainPos6.bat", opening.Steps[4].Step.Path);
+        Assert.Equal("Wide", opening.Steps[3].Step.ObsScene);
+        Assert.Equal(@"c:\show\main-preset.bat", opening.Steps[4].Step.Path);
         Assert.Equal(1, opening.Steps[5].Step.Seconds);
-        Assert.Equal("Speaker", opening.Steps[6].Step.ObsScene);
+        Assert.Equal("Host", opening.Steps[6].Step.ObsScene);
 
         Assert.Equal(ActionStepType.Skipped, opening.Steps[7].Step.Type);
         Assert.Contains("hotkey", opening.Steps[7].Step.Note, StringComparison.OrdinalIgnoreCase);
@@ -125,8 +125,8 @@ public class StreamDeckImportTests
         var result = StreamDeckProfileImporter.ImportManifestJson(OlderFormatManifest, "manifest.json", "Classic");
         var action = Assert.Single(result.MultiActions);
         Assert.Equal("Welcome", action.Title);
-        Assert.Equal("Worship", action.Steps[0].Step.ObsScene);
-        Assert.Equal(@"c:\camera\alt.bat", Assert.Single(action.AltSteps).Step.Path);
+        Assert.Equal("Program", action.Steps[0].Step.ObsScene);
+        Assert.Equal(@"c:\show\alt.bat", Assert.Single(action.AltSteps).Step.Path);
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public class StreamDeckImportTests
         var result = StreamDeckProfileImporter.ImportManifestJson(ControllersPageManifest, "page/manifest.json");
         var action = Assert.Single(result.MultiActions);
         Assert.Equal("SwitchCam", action.Title);
-        Assert.Equal("Speaker", action.Steps[0].Step.ObsScene);
+        Assert.Equal("Host", action.Steps[0].Step.ObsScene);
     }
 
     [Fact]
@@ -202,25 +202,25 @@ public class StreamDeckImportTests
     public void Diagnostic_dump_includes_titles_and_raw_settings()
     {
         var result = StreamDeckProfileImporter.ImportManifestJson(V2OpeningManifest, "show/manifest.json");
-        result.RootsSearched.Add(@"C:\Users\Alan\AppData\Roaming\Elgato\StreamDeck\ProfilesV2");
+        result.RootsSearched.Add(@"C:\Users\Operator\AppData\Roaming\Elgato\StreamDeck\ProfilesV2");
         var dump = result.FormatDiagnosticDump();
         Assert.Contains("Opening", dump, StringComparison.Ordinal);
-        Assert.Contains("frontcampos0.bat", dump, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("wide-preset.bat", dump, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("com.elgato.streamdeck.system.hotkey", dump, StringComparison.Ordinal);
         Assert.Contains("Settings:", dump, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Real_church_profile_page2_imports_all_five_multi_actions_from_extracted_manifests()
+    public void Private_profile_folder_imports_routine_multi_actions_when_present()
     {
-        // The real church profile is private and kept out of git; skip when it is absent.
-        if (ChurchFixtureDirectory() is not string folder)
+        // A private profile can live in the gitignored fixtures folder. Skip when it is absent.
+        if (PrivateFixtureDirectory() is not string folder)
         {
             return;
         }
 
         var result = StreamDeckProfileImporter.ImportFromFolder(folder);
-        AssertPage2MultiActions(result);
+        AssertRoutineShape(result);
         Assert.Contains(result.Warnings, warning => warning.Contains("powerpoint", StringComparison.OrdinalIgnoreCase)
                                                   || warning.Contains("page.", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(result.MultiActions, action => action.Notes.Exists(note =>
@@ -228,129 +228,37 @@ public class StreamDeckImportTests
     }
 
     [Fact]
-    public void Real_church_profile_page2_imports_all_five_multi_actions_from_streamDeckProfile_zip()
+    public void Private_profile_zip_imports_when_present()
     {
-        if (ChurchFixtureDirectory() is not string folder)
+        if (PrivateFixtureDirectory() is not string folder)
         {
             return;
         }
 
-        var zip = Path.Combine(folder, "Church.streamDeckProfile");
-        Assert.True(File.Exists(zip), zip);
+        var zip = Directory.GetFiles(folder, "*.streamDeckProfile").FirstOrDefault();
+        if (zip is null)
+        {
+            return;
+        }
+
         var result = StreamDeckProfileImporter.ImportFromPath(zip);
-        AssertPage2MultiActions(result);
+        AssertRoutineShape(result);
     }
 
-    private static string? ChurchFixtureDirectory()
+    private static string? PrivateFixtureDirectory()
     {
         var dir = Path.Combine(AppContext.BaseDirectory, "fixtures", "streamdeck-church");
         return Directory.Exists(dir) ? dir : null;
     }
 
-    private static void AssertPage2MultiActions(StreamDeckImportResult result)
+    private static void AssertRoutineShape(StreamDeckImportResult result)
     {
-        var opening = RequireAction(result, "Opening");
-        Assert.Equal(7, opening.Steps.Count);
-        AssertProgram(opening, 0, "Front Camera");
-        AssertOpen(opening, 1, @"C:\camera\FrontCamPos0.bat");
-        AssertDelay(opening, 2, 3);
-        AssertProgram(opening, 3, "Front Camera");
-        AssertOpen(opening, 4, @"C:\camera\MainPos6.bat");
-        AssertDelay(opening, 5, 1);
-        AssertProgram(opening, 6, "Main Camera");
-
-        var music = RequireAction(result, "Music");
-        Assert.Equal(7, music.Steps.Count);
-        AssertProgram(music, 0, "Main Camera");
-        AssertOpen(music, 1, @"C:\camera\FrontCamPos0.bat");
-        AssertDelay(music, 2, 3);
-        AssertProgram(music, 3, "Front Camera");
-        AssertOpen(music, 4, @"C:\camera\MainPos3.bat");
-        AssertDelay(music, 5, 2);
-        AssertProgram(music, 6, "Main w/ PP");
-
-        var greetings = RequireAction(result, "Greetings");
-        Assert.Equal(11, greetings.Steps.Count);
-        AssertProgram(greetings, 0, "Main Camera");
-        AssertOpen(greetings, 1, @"C:\camera\FrontCamPos0.bat");
-        AssertDelay(greetings, 2, 3);
-        AssertProgram(greetings, 3, "Front Camera");
-        AssertOpen(greetings, 4, @"C:\camera\SideCam10.bat");
-        AssertDelay(greetings, 5, 3);
-        AssertOpen(greetings, 6, @"C:\camera\MainPos8.bat");
-        AssertProgram(greetings, 7, "Side Camera");
-        AssertOpen(greetings, 8, @"C:\camera\slowleftpanSide.bat");
-        AssertDelay(greetings, 9, 30);
-        AssertProgram(greetings, 10, "Main Camera");
-
-        var sermonRight = RequireAction(result, "Sermon Right");
-        Assert.Equal(11, sermonRight.Steps.Count);
-        AssertProgram(sermonRight, 0, "Main Camera");
-        AssertOpen(sermonRight, 1, @"C:\camera\FrontCamPos0.bat");
-        AssertDelay(sermonRight, 2, 3);
-        AssertProgram(sermonRight, 3, "Front Camera");
-        AssertOpen(sermonRight, 4, @"C:\camera\FocusCamSermon.bat");
-        AssertDelay(sermonRight, 5, 3);
-        AssertProgram(sermonRight, 6, "Main Camera");
-        AssertDelay(sermonRight, 7, 1);
-        AssertPreview(sermonRight, 8, "Main w/ side screen");
-        AssertDelay(sermonRight, 9, 10);
-        AssertProgram(sermonRight, 10, "Main w/ side screen");
-
-        var sermonCenter = RequireAction(result, "Sermon Center");
-        Assert.Equal(11, sermonCenter.Steps.Count);
-        AssertProgram(sermonCenter, 0, "Main Camera");
-        AssertOpen(sermonCenter, 1, @"C:\camera\FrontCamPos0.bat");
-        AssertDelay(sermonCenter, 2, 3);
-        AssertProgram(sermonCenter, 3, "Front Camera");
-        AssertOpen(sermonCenter, 4, @"C:\camera\FocusCamCenterSermon.bat");
-        AssertDelay(sermonCenter, 5, 1);
-        AssertProgram(sermonCenter, 6, "Main Camera");
-        AssertDelay(sermonCenter, 7, 1);
-        AssertPreview(sermonCenter, 8, "Main w/ center screen");
-        AssertDelay(sermonCenter, 9, 10);
-        AssertProgram(sermonCenter, 10, "Main w/ center screen");
-    }
-
-    private static StreamDeckMultiAction RequireAction(StreamDeckImportResult result, string title)
-    {
-        var matches = result.MultiActions
-            .Where(action => string.Equals(action.Title, title, StringComparison.Ordinal)
-                             && action.ActionType.Contains("multiactions.routine", StringComparison.OrdinalIgnoreCase))
+        var routines = result.MultiActions
+            .Where(action => action.ActionType.Contains("multiactions.routine", StringComparison.OrdinalIgnoreCase))
             .ToList();
-        Assert.True(matches.Count == 1, "Expected one “" + title + "” multi-action, found " + matches.Count +
-                    ". All titles: " + string.Join(", ", result.MultiActions.Select(action => action.Title + " [" + action.ActionType + "/" + action.Steps.Count + "]")));
-        return matches[0];
-    }
-
-    private static void AssertProgram(StreamDeckMultiAction action, int index, string scene)
-    {
-        var step = action.Steps[index].Step;
-        Assert.Equal(ActionStepType.Obs, step.Type);
-        Assert.Equal(ObsActionType.SetCurrentProgramScene, step.ObsAction);
-        Assert.Equal(scene, step.ObsScene);
-    }
-
-    private static void AssertPreview(StreamDeckMultiAction action, int index, string scene)
-    {
-        var step = action.Steps[index].Step;
-        Assert.Equal(ActionStepType.Obs, step.Type);
-        Assert.Equal(ObsActionType.SetCurrentPreviewScene, step.ObsAction);
-        Assert.Equal(scene, step.ObsScene);
-    }
-
-    private static void AssertOpen(StreamDeckMultiAction action, int index, string path)
-    {
-        var step = action.Steps[index].Step;
-        Assert.Equal(ActionStepType.Open, step.Type);
-        Assert.Equal(path, step.Path);
-        Assert.False(step.Path!.StartsWith('"'), step.Path);
-    }
-
-    private static void AssertDelay(StreamDeckMultiAction action, int index, double seconds)
-    {
-        var step = action.Steps[index].Step;
-        Assert.Equal(ActionStepType.Delay, step.Type);
-        Assert.Equal(seconds, step.Seconds);
+        Assert.True(routines.Count >= 5, "Expected at least five routine multi-actions, found " + routines.Count);
+        Assert.Contains(routines, action => action.Steps.Exists(step => step.Step.Type == ActionStepType.Obs));
+        Assert.Contains(routines, action => action.Steps.Exists(step => step.Step.Type == ActionStepType.Open));
+        Assert.Contains(routines, action => action.Steps.Exists(step => step.Step.Type == ActionStepType.Delay));
     }
 }

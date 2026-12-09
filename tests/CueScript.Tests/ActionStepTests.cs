@@ -13,7 +13,7 @@ public class ActionStepTests
                 {
                   "word": "Song",
                   "obsAction": "SetCurrentProgramScene",
-                  "obsScene": "Worship",
+                  "obsScene": "Program",
                   "scriptPath": "scripts/example-song.ps1"
                 }
               ]
@@ -24,7 +24,7 @@ public class ActionStepTests
         Assert.Equal(2, trigger.Steps.Count);
         Assert.Equal(ActionStepType.Obs, trigger.Steps[0].Type);
         Assert.Equal(ObsActionType.SetCurrentProgramScene, trigger.Steps[0].ObsAction);
-        Assert.Equal("Worship", trigger.Steps[0].ObsScene);
+        Assert.Equal("Program", trigger.Steps[0].ObsScene);
         Assert.Equal(ActionStepType.PowerShell, trigger.Steps[1].Type);
         Assert.Equal("scripts/example-song.ps1", trigger.Steps[1].ScriptPath);
         Assert.True(trigger.HasObsAction);
@@ -60,10 +60,10 @@ public class ActionStepTests
                 {
                   "word": "Song",
                   "obsAction": "SetCurrentProgramScene",
-                  "obsScene": "Worship",
+                  "obsScene": "Program",
                   "scriptPath": "legacy.ps1",
                   "steps": [
-                    { "type": "Open", "path": "c:\\camera\\frontcampos0.bat" }
+                    { "type": "Open", "path": "c:\\show\\wide-preset.bat" }
                   ]
                 }
               ]
@@ -72,7 +72,7 @@ public class ActionStepTests
 
         Assert.Single(config.Triggers[0].Steps);
         Assert.Equal(ActionStepType.Open, config.Triggers[0].Steps[0].Type);
-        Assert.Equal(@"c:\camera\frontcampos0.bat", config.Triggers[0].Steps[0].Path);
+        Assert.Equal(@"c:\show\wide-preset.bat", config.Triggers[0].Steps[0].Path);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public class ActionStepTests
         var trigger = new TriggerMapping
         {
             Word = "Opening",
-            Steps = [AppConfig.OpenStep(@"c:\camera\frontcampos0.bat")]
+            Steps = [AppConfig.OpenStep(@"c:\show\wide-preset.bat")]
         };
         Assert.True(trigger.HasAction);
         Assert.False(trigger.HasScript);
@@ -91,18 +91,18 @@ public class ActionStepTests
     [Fact]
     public void OpenLaunch_runs_bat_files_with_cmd_and_the_bat_folder()
     {
-        var info = OpenLaunch.CreateStartInfo(@"c:\camera\frontcampos0.bat");
+        var info = OpenLaunch.CreateStartInfo(@"c:\show\wide-preset.bat");
         Assert.Equal("cmd.exe", info.FileName);
-        Assert.Equal(@" /c ""c:\camera\frontcampos0.bat""", " " + info.Arguments);
-        Assert.Equal(@"c:\camera", info.WorkingDirectory, ignoreCase: true);
+        Assert.Equal(@" /c ""c:\show\wide-preset.bat""", " " + info.Arguments);
+        Assert.Equal(@"c:\show", info.WorkingDirectory, ignoreCase: true);
         Assert.False(info.UseShellExecute);
         Assert.True(info.CreateNoWindow);
         Assert.Equal(ProcessWindowStyle.Hidden, info.WindowStyle);
 
-        var withArgs = OpenLaunch.CreateStartInfo(@"c:\camera\MainPos6.bat", "/preset 6");
-        Assert.Contains(@"c:\camera\MainPos6.bat", withArgs.Arguments, StringComparison.OrdinalIgnoreCase);
+        var withArgs = OpenLaunch.CreateStartInfo(@"c:\show\main-preset.bat", "/preset 6");
+        Assert.Contains(@"c:\show\main-preset.bat", withArgs.Arguments, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("/preset 6", withArgs.Arguments, StringComparison.Ordinal);
-        Assert.Equal(@"c:\camera", withArgs.WorkingDirectory, ignoreCase: true);
+        Assert.Equal(@"c:\show", withArgs.WorkingDirectory, ignoreCase: true);
     }
 
     [Fact]
@@ -129,13 +129,13 @@ public class ActionStepTests
 
         var steps = new List<ActionStep>
         {
-            AppConfig.SceneStep("turn to audience cam"),
-            AppConfig.OpenStep(@"c:\camera\frontcampos0.bat"),
+            AppConfig.SceneStep("Wide"),
+            AppConfig.OpenStep(@"c:\show\wide-preset.bat"),
             AppConfig.DelayStep(3),
-            AppConfig.SceneStep("turn to audience cam"),
-            AppConfig.OpenStep(@"c:\camera\MainPos6.bat"),
+            AppConfig.SceneStep("Wide"),
+            AppConfig.OpenStep(@"c:\show\main-preset.bat"),
             AppConfig.DelayStep(1.5),
-            AppConfig.SceneStep("Speaker")
+            AppConfig.SceneStep("Host")
         };
         var line = new ServiceLine(0, "Opening");
         await runner.RunAsync(steps, line, LineOption.Main, _ => { });
@@ -143,13 +143,13 @@ public class ActionStepTests
         Assert.Equal(
             new[]
             {
-                "obs:turn to audience cam",
-                @"open:c:\camera\frontcampos0.bat",
+                "obs:Wide",
+                @"open:c:\show\wide-preset.bat",
                 "delay:3",
-                "obs:turn to audience cam",
-                @"open:c:\camera\MainPos6.bat",
+                "obs:Wide",
+                @"open:c:\show\main-preset.bat",
                 "delay:1.5",
-                "obs:Speaker"
+                "obs:Host"
             },
             executed);
         Assert.Equal(TimeSpan.FromSeconds(3), delays[0]);
@@ -166,7 +166,7 @@ public class ActionStepTests
         var steps = new List<ActionStep>
         {
             AppConfig.SceneStep("A"),
-            AppConfig.OpenStep(@"c:\camera\frontcampos0.bat"),
+            AppConfig.OpenStep(@"c:\show\wide-preset.bat"),
             AppConfig.SceneStep("B")
         };
 

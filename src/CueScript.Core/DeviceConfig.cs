@@ -18,8 +18,14 @@ public sealed class CameraDevice
     [JsonPropertyName("type")]
     public CameraType Type { get; set; } = CameraType.PTZOptics;
 
+    public const int DefaultHttpPort = 80;
+
     [JsonPropertyName("ip")]
     public string Ip { get; set; } = string.Empty;
+
+    /// <summary>HTTP port. 80 is left off the request URL, which matches cameras that were addressed by IP only.</summary>
+    [JsonPropertyName("port")]
+    public int Port { get; set; } = DefaultHttpPort;
 
     [JsonPropertyName("user")]
     public string? User { get; set; }
@@ -32,6 +38,7 @@ public sealed class CameraDevice
         Name = Name,
         Type = Type,
         Ip = Ip,
+        Port = Port,
         User = User,
         Password = Password
     };
@@ -39,8 +46,14 @@ public sealed class CameraDevice
 
 public sealed class MixerSettings
 {
+    public const int DefaultPort = 80;
+
     [JsonPropertyName("ip")]
     public string Ip { get; set; } = string.Empty;
 
-    public MixerSettings Clone() => new() { Ip = Ip };
+    /// <summary>WebSocket port. 80 is left off the URL (<c>ws://ip</c>), which is how the mixer was addressed before.</summary>
+    [JsonPropertyName("port")]
+    public int Port { get; set; } = DefaultPort;
+
+    public MixerSettings Clone() => new() { Ip = Ip, Port = Port };
 }

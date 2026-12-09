@@ -54,7 +54,7 @@ internal sealed class StreamDeckImportForm : Form
             Text = "These multi-actions were found in Stream Deck profiles. Check the ones to import, " +
                    "set the trigger word, and choose Main or Alt. A Multi Action Switch (two sequences) " +
                    "assigned to Main also fills Alt when a second sequence was found. " +
-                   "This mapping is best-effort and should be checked on the church computer."
+                   "This mapping is best-effort and should be checked before you rely on it."
         };
 
         _grid = new DataGridView

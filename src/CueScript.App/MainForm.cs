@@ -329,6 +329,7 @@ internal sealed partial class MainForm : Form
         _delayBox.Value = Math.Clamp(_config.DelaySeconds, (int)_delayBox.Minimum, (int)_delayBox.Maximum);
         _session.Delay = _config.Delay;
         _obs.Configure(_config.Obs);
+        ApplyConnectionLimits();
         SetAutoAdvanceChecked(_config.AutoAdvanceByTime);
         Log($"Config loaded from {_config.LoadedFromPath ?? "built-in defaults"}.");
     }
@@ -512,7 +513,7 @@ internal sealed partial class MainForm : Form
         SetStatus("Importing " + url + "…");
         try
         {
-            using var client = new BulletinClient();
+            using var client = new BulletinClient(TimeSpan.FromSeconds(_config.Timeouts.BulletinFetchSeconds));
             var document = await client.FetchAsync(url);
             _reloadWebUrl = url;
             _reloadPath = null;
@@ -531,6 +532,15 @@ internal sealed partial class MainForm : Form
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
         }
+    }
+
+    private void ApplyConnectionLimits()
+    {
+        var limits = _config.Timeouts ?? new TimeoutSettings();
+        _obs.RequestTimeout = TimeSpan.FromSeconds(limits.ObsRequestSeconds);
+        _obs.ReconnectInitialDelay = TimeSpan.FromMilliseconds(limits.ObsReconnectInitialMilliseconds);
+        _obs.ReconnectMaxDelay = TimeSpan.FromMilliseconds(limits.ObsReconnectMaxMilliseconds);
+        _obs.CloseTimeout = TimeSpan.FromSeconds(limits.ObsCloseSeconds);
     }
 
     private void SetAutoAdvanceChecked(bool value)
@@ -561,6 +571,7 @@ internal sealed partial class MainForm : Form
         _lastAutoIndex = null;
         _session.ApplyTriggers(_config.Triggers, _config.Begin, _config.End);
         _obs.Configure(_config.Obs);
+        ApplyConnectionLimits();
         SaveConfig();
         RefreshLineList();
         RestartMcpHost();

@@ -94,4 +94,92 @@ public class AppConfigTests
         Assert.Equal(AppConfig.DefaultMcpPort, badPort.McpPort);
         Assert.False(badPort.McpEnabled);
     }
+
+    [Fact]
+    public void Timeouts_and_device_ports_default_when_omitted_and_round_trip()
+    {
+        var defaults = AppConfig.LoadFromJson("{}");
+        Assert.Equal(TimeoutSettings.DefaultObsRequestSeconds, defaults.Timeouts.ObsRequestSeconds);
+        Assert.Equal(TimeoutSettings.DefaultObsReconnectInitialMilliseconds, defaults.Timeouts.ObsReconnectInitialMilliseconds);
+        Assert.Equal(TimeoutSettings.DefaultObsReconnectMaxMilliseconds, defaults.Timeouts.ObsReconnectMaxMilliseconds);
+        Assert.Equal(TimeoutSettings.DefaultObsCloseSeconds, defaults.Timeouts.ObsCloseSeconds);
+        Assert.Equal(TimeoutSettings.DefaultCameraHttpSeconds, defaults.Timeouts.CameraHttpSeconds);
+        Assert.Equal(TimeoutSettings.DefaultMixerConnectSeconds, defaults.Timeouts.MixerConnectSeconds);
+        Assert.Equal(TimeoutSettings.DefaultMixerMuteGroupWaitMilliseconds, defaults.Timeouts.MixerMuteGroupWaitMilliseconds);
+        Assert.Equal(TimeoutSettings.DefaultBulletinFetchSeconds, defaults.Timeouts.BulletinFetchSeconds);
+        Assert.Equal(TimeoutSettings.DefaultRecordingFileSeconds, defaults.Timeouts.RecordingFileSeconds);
+        Assert.Equal(TimeoutSettings.DefaultRecordingPollMilliseconds, defaults.Timeouts.RecordingPollMilliseconds);
+        Assert.Equal(TimeoutSettings.DefaultRecordingRemuxWatchSeconds, defaults.Timeouts.RecordingRemuxWatchSeconds);
+        Assert.Equal(TimeoutSettings.DefaultRecordingRemuxPollMilliseconds, defaults.Timeouts.RecordingRemuxPollMilliseconds);
+        Assert.Equal(TimeoutSettings.DefaultMcpHttpSeconds, defaults.Timeouts.McpHttpSeconds);
+        Assert.Equal(MixerSettings.DefaultPort, defaults.Mixer.Port);
+
+        var omittedPort = AppConfig.LoadFromJson("""
+            { "cameras": [ { "name": "Wide", "ip": "192.168.1.100" } ], "mixer": { "ip": "192.168.1.50" } }
+            """);
+        Assert.Equal(CameraDevice.DefaultHttpPort, omittedPort.Cameras[0].Port);
+        Assert.Equal(MixerSettings.DefaultPort, omittedPort.Mixer.Port);
+
+        var saved = AppConfig.LoadFromJson("""
+            {
+              "cameras": [ { "name": "Wide", "type": "Fomaku", "ip": "192.168.1.100", "port": 8080 } ],
+              "mixer": { "ip": "192.168.1.50", "port": 81 },
+              "timeouts": {
+                "obsRequestSeconds": 12,
+                "obsReconnectInitialMilliseconds": 500,
+                "obsReconnectMaxMilliseconds": 4000,
+                "obsCloseSeconds": 2,
+                "cameraHttpSeconds": 9,
+                "mixerConnectSeconds": 7,
+                "mixerMuteGroupWaitMilliseconds": 250,
+                "bulletinFetchSeconds": 15,
+                "recordingFileSeconds": 45,
+                "recordingPollMilliseconds": 500,
+                "recordingRemuxWatchSeconds": 90,
+                "recordingRemuxPollMilliseconds": 1500,
+                "mcpHttpSeconds": 30
+              }
+            }
+            """);
+        Assert.Equal(8080, saved.Cameras[0].Port);
+        Assert.Equal(81, saved.Mixer.Port);
+        Assert.Equal(12, saved.Timeouts.ObsRequestSeconds);
+        Assert.Equal(500, saved.Timeouts.ObsReconnectInitialMilliseconds);
+        Assert.Equal(4000, saved.Timeouts.ObsReconnectMaxMilliseconds);
+        Assert.Equal(2, saved.Timeouts.ObsCloseSeconds);
+        Assert.Equal(9, saved.Timeouts.CameraHttpSeconds);
+        Assert.Equal(7, saved.Timeouts.MixerConnectSeconds);
+        Assert.Equal(250, saved.Timeouts.MixerMuteGroupWaitMilliseconds);
+        Assert.Equal(15, saved.Timeouts.BulletinFetchSeconds);
+        Assert.Equal(45, saved.Timeouts.RecordingFileSeconds);
+        Assert.Equal(500, saved.Timeouts.RecordingPollMilliseconds);
+        Assert.Equal(90, saved.Timeouts.RecordingRemuxWatchSeconds);
+        Assert.Equal(1500, saved.Timeouts.RecordingRemuxPollMilliseconds);
+        Assert.Equal(30, saved.Timeouts.McpHttpSeconds);
+
+        var reloaded = AppConfig.LoadFromJson(saved.ToJson());
+        Assert.Equal(8080, reloaded.Cameras[0].Port);
+        Assert.Equal(81, reloaded.Mixer.Port);
+        Assert.Equal(12, reloaded.Timeouts.ObsRequestSeconds);
+        Assert.Equal(30, reloaded.Timeouts.McpHttpSeconds);
+        Assert.Equal(90, reloaded.Timeouts.RecordingRemuxWatchSeconds);
+    }
+
+    [Fact]
+    public void Timeouts_below_one_and_invalid_ports_reset_to_defaults()
+    {
+        var loaded = AppConfig.LoadFromJson("""
+            {
+              "cameras": [ { "name": "Wide", "ip": "192.168.1.100", "port": 0 }, { "name": "Side", "ip": "192.168.1.102", "port": 70000 } ],
+              "mixer": { "ip": "192.168.1.50", "port": -1 },
+              "timeouts": { "cameraHttpSeconds": 0, "obsRequestSeconds": -3, "obsReconnectMaxMilliseconds": 100, "obsReconnectInitialMilliseconds": 5000 }
+            }
+            """);
+        Assert.Equal(CameraDevice.DefaultHttpPort, loaded.Cameras[0].Port);
+        Assert.Equal(CameraDevice.DefaultHttpPort, loaded.Cameras[1].Port);
+        Assert.Equal(MixerSettings.DefaultPort, loaded.Mixer.Port);
+        Assert.Equal(TimeoutSettings.DefaultCameraHttpSeconds, loaded.Timeouts.CameraHttpSeconds);
+        Assert.Equal(TimeoutSettings.DefaultObsRequestSeconds, loaded.Timeouts.ObsRequestSeconds);
+        Assert.Equal(TimeoutSettings.DefaultObsReconnectMaxMilliseconds, loaded.Timeouts.ObsReconnectMaxMilliseconds);
+    }
 }

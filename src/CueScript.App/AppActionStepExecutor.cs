@@ -77,8 +77,13 @@ internal sealed class AppActionStepExecutor : IActionStepExecutor
             option,
             cancellationToken);
     public Task RunCameraAsync(ActionStep step, CancellationToken cancellationToken) =>
-        CameraClient.ExecuteAsync(step, _config().Cameras, _log, cancellationToken);
+        CameraClient.ExecuteAsync(
+            step,
+            _config().Cameras,
+            _log,
+            cancellationToken,
+            TimeSpan.FromSeconds(_config().Timeouts.CameraHttpSeconds));
 
     public Task RunMixerAsync(ActionStep step, CancellationToken cancellationToken) =>
-        MixerClient.ExecuteAsync(step, _config().Mixer, _log, cancellationToken);
+        MixerClient.ExecuteAsync(step, _config().Mixer, _log, cancellationToken, _config().Timeouts);
 }

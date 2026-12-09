@@ -11,5 +11,8 @@ TestResults/
 coverage/
 *.log
 
-# Private: Alan's real Stream Deck profile. Local only, never commit.
+# Private Stream Deck profile. Local only, never commit.
 tests/CueScript.Tests/fixtures/streamdeck-church/
+
+# Local replacement list for a later history rewrite. Not part of the public tree.
+.history-scrub.txt

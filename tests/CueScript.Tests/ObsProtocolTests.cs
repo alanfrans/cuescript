@@ -71,13 +71,13 @@ public class ObsProtocolTests
     [Fact]
     public void BuildRequest_and_ParseRequestResponse_round_trip_by_requestId()
     {
-        var request = ObsProtocol.BuildRequest("SetCurrentProgramScene", "req-123", new { sceneName = "Worship" });
+        var request = ObsProtocol.BuildRequest("SetCurrentProgramScene", "req-123", new { sceneName = "Program" });
         using var requestDoc = JsonDocument.Parse(request);
         Assert.Equal(6, requestDoc.RootElement.GetProperty("op").GetInt32());
         var data = requestDoc.RootElement.GetProperty("d");
         Assert.Equal("SetCurrentProgramScene", data.GetProperty("requestType").GetString());
         Assert.Equal("req-123", data.GetProperty("requestId").GetString());
-        Assert.Equal("Worship", data.GetProperty("requestData").GetProperty("sceneName").GetString());
+        Assert.Equal("Program", data.GetProperty("requestData").GetProperty("sceneName").GetString());
 
         var ok = ObsProtocol.ParseRequestResponse("""
             {
@@ -111,10 +111,10 @@ public class ObsProtocolTests
     public void ReadSceneNames_extracts_sceneName_values()
     {
         using var document = JsonDocument.Parse("""
-            {"scenes":[{"sceneIndex":0,"sceneName":"Worship"},{"sceneIndex":1,"sceneName":"Sermon"}]}
+            {"scenes":[{"sceneIndex":0,"sceneName":"Program"},{"sceneIndex":1,"sceneName":"Message"}]}
             """);
         var names = ObsProtocol.ReadSceneNames(document.RootElement);
-        Assert.Equal(new[] { "Worship", "Sermon" }, names);
+        Assert.Equal(new[] { "Program", "Message" }, names);
     }
 
     [Fact]
@@ -142,14 +142,14 @@ public class ObsProtocolTests
             {
               "obs": { "host": "127.0.0.1", "port": 4455, "password": "secret" },
               "triggers": [
-                { "word": "Song", "firstOfSeries": true, "obsAction": "SetCurrentProgramScene", "obsScene": "Worship" }
+                { "word": "Song", "firstOfSeries": true, "obsAction": "SetCurrentProgramScene", "obsScene": "Program" }
               ]
             }
             """);
         Assert.Equal("127.0.0.1", config.Obs.Host);
         Assert.Equal("secret", config.Obs.Password);
         Assert.Equal(ObsActionType.SetCurrentProgramScene, config.Triggers[0].ObsAction);
-        Assert.Equal("Worship", config.Triggers[0].ObsScene);
+        Assert.Equal("Program", config.Triggers[0].ObsScene);
         Assert.True(config.Triggers[0].HasObsAction);
         Assert.True(config.Triggers[0].HasAction);
         Assert.False(config.Triggers[0].HasScript);

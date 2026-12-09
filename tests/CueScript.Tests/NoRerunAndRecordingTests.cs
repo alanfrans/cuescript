@@ -104,18 +104,18 @@ public class NoRerunAndRecordingTests
     [Fact]
     public void Recording_names_format_sanitize_and_avoid_collisions()
     {
-        var item = new RecordingItem("Sermon: The Light / Hope?", "Main", "Sermon", 3);
+        var item = new RecordingItem("Talk: First Topic / Notes?", "Main", "Talk", 3);
         var when = new DateTime(2026, 12, 6, 10, 30, 0);
-        Assert.Equal("2026-12-06 Sermon The Light Hope", RecordingNaming.FormatName(null, item, when));
-        Assert.Equal("2026-12-06 1030 Sermon Alt", RecordingNaming.FormatName("{date} {time} {trigger} {option}", item with { Option = "Alt" }, when));
+        Assert.Equal("2026-12-06 Talk First Topic Notes", RecordingNaming.FormatName(null, item, when));
+        Assert.Equal("2026-12-06 1030 Talk Alt", RecordingNaming.FormatName("{date} {time} {trigger} {option}", item with { Option = "Alt" }, when));
 
         var longText = new string('a', 200);
         Assert.Equal(80, RecordingNaming.Sanitize(longText).Length);
         Assert.Equal("Recording", RecordingNaming.Sanitize("  ??  "));
 
-        var existing = new HashSet<string> { Path.Combine("v", "2026-12-06 Sermon.mp4"), Path.Combine("v", "2026-12-06 Sermon (2).mp4") };
-        Assert.Equal(Path.Combine("v", "2026-12-06 Sermon (3).mp4"),
-            RecordingNaming.UniquePath("v", "2026-12-06 Sermon", ".mp4", existing.Contains));
+        var existing = new HashSet<string> { Path.Combine("v", "2026-12-06 Talk.mp4"), Path.Combine("v", "2026-12-06 Talk (2).mp4") };
+        Assert.Equal(Path.Combine("v", "2026-12-06 Talk (3).mp4"),
+            RecordingNaming.UniquePath("v", "2026-12-06 Talk", ".mp4", existing.Contains));
     }
 
     [Fact]
@@ -128,10 +128,10 @@ public class NoRerunAndRecordingTests
         Assert.Null(started.OutputPath);
 
         var stopped = RecordingNaming.ParseRecordStateChanged(
-            """{"op":5,"d":{"eventType":"RecordStateChanged","eventIntent":64,"eventData":{"outputActive":false,"outputState":"OBS_WEBSOCKET_OUTPUT_STOPPED","outputPath":"C:\\SundayVideos\\2026-12-06 10-00-00.mp4"}}}""");
+            """{"op":5,"d":{"eventType":"RecordStateChanged","eventIntent":64,"eventData":{"outputActive":false,"outputState":"OBS_WEBSOCKET_OUTPUT_STOPPED","outputPath":"C:\\Recordings\\2026-12-06 10-00-00.mp4"}}}""");
         Assert.NotNull(stopped);
         Assert.True(RecordingNaming.IsStopped(stopped!.OutputState));
-        Assert.Equal(@"C:\SundayVideos\2026-12-06 10-00-00.mp4", stopped.OutputPath);
+        Assert.Equal(@"C:\Recordings\2026-12-06 10-00-00.mp4", stopped.OutputPath);
 
         Assert.Null(RecordingNaming.ParseRecordStateChanged("""{"op":5,"d":{"eventType":"CurrentProgramSceneChanged","eventData":{}}}"""));
         Assert.Null(RecordingNaming.ParseRecordStateChanged("not json"));

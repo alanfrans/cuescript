@@ -11,17 +11,19 @@ internal static class MixerClient
         ActionStep step,
         MixerSettings mixer,
         Action<string> log,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TimeoutSettings? timeouts = null)
     {
         if (string.IsNullOrWhiteSpace(mixer.Ip))
         {
             throw new InvalidOperationException("Mixer IP is not set in Settings.");
         }
 
+        var limits = timeouts ?? new TimeoutSettings();
         using var socket = new ClientWebSocket();
-        var uri = new Uri(MixerProtocol.WebSocketUrl(mixer.Ip));
+        var uri = new Uri(MixerProtocol.WebSocketUrl(mixer.Ip, mixer.Port));
         using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        connectTimeout.CancelAfter(TimeSpan.FromSeconds(5));
+        connectTimeout.CancelAfter(TimeSpan.FromSeconds(limits.MixerConnectSeconds));
         await socket.ConnectAsync(uri, connectTimeout.Token).ConfigureAwait(false);
         log("Mixer connected: " + uri);
 
@@ -47,7 +49,7 @@ internal static class MixerClient
                     break;
                 case MixerAction.MuteGroupOn:
                 case MixerAction.MuteGroupOff:
-                    await Task.Delay(400, cancellationToken).ConfigureAwait(false);
+                    await Task.Delay(limits.MixerMuteGroupWaitMilliseconds, cancellationToken).ConfigureAwait(false);
                     var on = step.MixerAction == MixerAction.MuteGroupOn;
                     var mask = MixerProtocol.ApplyMuteGroup(state.MuteGroupMask ?? 0, step.MixerMuteGroup, on);
                     if (state.MuteGroupMask is null)

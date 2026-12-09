@@ -82,15 +82,20 @@ internal sealed class RecordingRenamer
             return;
         }
 
-        _ = Task.Run(() => RenameAsync(e.OutputPath, item, startedAt, config.RecordingNameFormat));
+        _ = Task.Run(() => RenameAsync(e.OutputPath, item, startedAt, config.RecordingNameFormat, config.Timeouts));
     }
 
-    private async Task RenameAsync(string? outputPath, RecordingItem item, DateTime startedAt, string format)
+    private async Task RenameAsync(string? outputPath, RecordingItem item, DateTime startedAt, string format, TimeoutSettings? timeouts)
     {
+        var limits = timeouts ?? new TimeoutSettings();
+        var fileTimeout = TimeSpan.FromSeconds(limits.RecordingFileSeconds);
+        var poll = TimeSpan.FromMilliseconds(limits.RecordingPollMilliseconds);
+        var remuxPoll = TimeSpan.FromMilliseconds(limits.RecordingRemuxPollMilliseconds);
+        var remuxWatch = TimeSpan.FromSeconds(limits.RecordingRemuxWatchSeconds);
         try
         {
             var source = outputPath;
-            if (string.IsNullOrWhiteSpace(source) || !await WaitForFileAsync(source, TimeSpan.FromSeconds(30)).ConfigureAwait(false))
+            if (string.IsNullOrWhiteSpace(source) || !await WaitForFileAsync(source, fileTimeout, poll).ConfigureAwait(false))
             {
                 source = await FindNewestRecordingAsync(startedAt).ConfigureAwait(false);
             }
@@ -111,11 +116,11 @@ internal sealed class RecordingRenamer
                 return;
             }
 
-            if (await MoveWithRetryAsync(source, target, TimeSpan.FromSeconds(30)).ConfigureAwait(false))
+            if (await MoveWithRetryAsync(source, target, fileTimeout, poll).ConfigureAwait(false))
             {
                 LastRecordingPath = target;
                 _log("Renamed recording: " + Path.GetFileName(source) + " → " + Path.GetFileName(target));
-                await WatchRemuxAsync(source, target).ConfigureAwait(false);
+                await WatchRemuxAsync(source, target, remuxWatch, remuxPoll, fileTimeout, poll).ConfigureAwait(false);
             }
             else
             {
@@ -128,7 +133,7 @@ internal sealed class RecordingRenamer
         }
     }
 
-    private static async Task<bool> WaitForFileAsync(string path, TimeSpan timeout)
+    private static async Task<bool> WaitForFileAsync(string path, TimeSpan timeout, TimeSpan poll)
     {
         var end = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < end)
@@ -138,13 +143,13 @@ internal sealed class RecordingRenamer
                 return true;
             }
 
-            await Task.Delay(1000).ConfigureAwait(false);
+            await Task.Delay(poll).ConfigureAwait(false);
         }
 
         return File.Exists(path);
     }
 
-    private static async Task<bool> MoveWithRetryAsync(string source, string target, TimeSpan timeout)
+    private static async Task<bool> MoveWithRetryAsync(string source, string target, TimeSpan timeout, TimeSpan poll)
     {
         var end = DateTime.UtcNow + timeout;
         while (true)
@@ -156,11 +161,11 @@ internal sealed class RecordingRenamer
             }
             catch (IOException) when (DateTime.UtcNow < end)
             {
-                await Task.Delay(1000).ConfigureAwait(false);
+                await Task.Delay(poll).ConfigureAwait(false);
             }
             catch (UnauthorizedAccessException) when (DateTime.UtcNow < end)
             {
-                await Task.Delay(1000).ConfigureAwait(false);
+                await Task.Delay(poll).ConfigureAwait(false);
             }
         }
     }
@@ -195,7 +200,13 @@ internal sealed class RecordingRenamer
     }
 
     /// <summary>If OBS remuxes the recording to mp4 with the same base name, rename that file too.</summary>
-    private async Task WatchRemuxAsync(string originalSource, string renamedTarget)
+    private async Task WatchRemuxAsync(
+        string originalSource,
+        string renamedTarget,
+        TimeSpan watch,
+        TimeSpan remuxPoll,
+        TimeSpan fileTimeout,
+        TimeSpan poll)
     {
         var extension = Path.GetExtension(originalSource);
         if (string.Equals(extension, ".mp4", StringComparison.OrdinalIgnoreCase))
@@ -205,7 +216,7 @@ internal sealed class RecordingRenamer
 
         var directory = Path.GetDirectoryName(originalSource) ?? string.Empty;
         var sibling = Path.Combine(directory, Path.GetFileNameWithoutExtension(originalSource) + ".mp4");
-        var end = DateTime.UtcNow.AddMinutes(2);
+        var end = DateTime.UtcNow + watch;
         while (DateTime.UtcNow < end)
         {
             if (File.Exists(sibling))
@@ -216,7 +227,7 @@ internal sealed class RecordingRenamer
                     Path.GetFileNameWithoutExtension(renamedTarget),
                     ".mp4",
                     File.Exists);
-                if (await MoveWithRetryAsync(sibling, mp4Target, TimeSpan.FromSeconds(30)).ConfigureAwait(false))
+                if (await MoveWithRetryAsync(sibling, mp4Target, fileTimeout, poll).ConfigureAwait(false))
                 {
                     LastRecordingPath = mp4Target;
                     _log("Renamed remuxed recording: " + Path.GetFileName(sibling) + " → " + Path.GetFileName(mp4Target));
@@ -225,7 +236,7 @@ internal sealed class RecordingRenamer
                 return;
             }
 
-            await Task.Delay(2000).ConfigureAwait(false);
+            await Task.Delay(remuxPoll).ConfigureAwait(false);
         }
     }
 }

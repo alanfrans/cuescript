@@ -66,7 +66,23 @@
   ],
   "cameras": [],
   "mixer": {
-    "ip": ""
+    "ip": "",
+    "port": 80
+  },
+  "timeouts": {
+    "obsRequestSeconds": 8,
+    "obsReconnectInitialMilliseconds": 2000,
+    "obsReconnectMaxMilliseconds": 15000,
+    "obsCloseSeconds": 1,
+    "cameraHttpSeconds": 5,
+    "mixerConnectSeconds": 5,
+    "mixerMuteGroupWaitMilliseconds": 400,
+    "bulletinFetchSeconds": 20,
+    "recordingFileSeconds": 30,
+    "recordingPollMilliseconds": 1000,
+    "recordingRemuxWatchSeconds": 120,
+    "recordingRemuxPollMilliseconds": 2000,
+    "mcpHttpSeconds": 60
   },
   "theme": "dark"
 }

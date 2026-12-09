@@ -26,6 +26,7 @@ internal sealed partial class SettingsForm : Form
     private int _currentIndex = -1;
     private List<CameraDevice> _cameras = new();
     private readonly TextBox _mixerIpBox;
+    private int _mixerPort = MixerSettings.DefaultPort;
     private readonly ComboBox _themeBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
     private readonly CheckBox _autoAdvanceBox = new() { Text = "Auto-advance by time", AutoSize = true };
     private readonly CheckBox _mcpEnabledBox = new() { Text = "Enabled", AutoSize = false };
@@ -324,6 +325,7 @@ internal sealed partial class SettingsForm : Form
 
         _cameras = current.Cameras.Select(camera => camera.Clone()).ToList();
         _mixerIpBox = new TextBox { Text = current.Mixer?.Ip ?? string.Empty };
+        _mixerPort = current.Mixer?.Port is >= 1 and <= 65535 ? current.Mixer.Port : MixerSettings.DefaultPort;
 
         _mainEditor = new StepListEditor("Main actions", () => _scenes, () => _sources, () => _cameras, TestDeviceStepAsync) { Dock = DockStyle.Fill };
         _altEditor = new StepListEditor("Alt actions (optional)", () => _scenes, () => _sources, () => _cameras, TestDeviceStepAsync) { Dock = DockStyle.Fill };
@@ -810,7 +812,8 @@ internal sealed partial class SettingsForm : Form
             End = _end,
             LoadedFromPath = _original.LoadedFromPath,
             Cameras = _cameras.Select(camera => camera.Clone()).ToList(),
-            Mixer = new MixerSettings { Ip = _mixerIpBox.Text.Trim() },
+            Mixer = new MixerSettings { Ip = _mixerIpBox.Text.Trim(), Port = _mixerPort },
+            Timeouts = (_original.Timeouts ?? new TimeoutSettings()).Clone(),
             Theme = _themeBox.SelectedIndex == 1 ? "light" : "dark",
             Window = _original.Window,
             NameRecordings = _nameRecordingsBox.Checked,
@@ -1064,31 +1067,43 @@ internal sealed partial class SettingsForm
     {
         if (step.Type == ActionStepType.Camera)
         {
-            await CameraClient.ExecuteAsync(step, _cameras, _ => { }, CancellationToken.None);
+            await CameraClient.ExecuteAsync(
+                step,
+                _cameras,
+                _ => { },
+                CancellationToken.None,
+                TimeSpan.FromSeconds((_original.Timeouts ?? new TimeoutSettings()).CameraHttpSeconds));
             return;
         }
 
         if (step.Type == ActionStepType.Mixer)
         {
-            await MixerClient.ExecuteAsync(step, new MixerSettings { Ip = _mixerIpBox.Text.Trim() }, _ => { }, CancellationToken.None);
+            await MixerClient.ExecuteAsync(
+                step,
+                new MixerSettings { Ip = _mixerIpBox.Text.Trim(), Port = _mixerPort },
+                _ => { },
+                CancellationToken.None,
+                _original.Timeouts);
         }
     }
 
     private void EditDevices()
     {
         SaveCurrentEditor();
-        using var dialog = new DevicesForm(_cameras, _mixerIpBox.Text);
+        using var dialog = new DevicesForm(_cameras, _mixerIpBox.Text, _mixerPort);
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
             _cameras = dialog.Cameras;
             _mixerIpBox.Text = dialog.MixerIp;
+            _mixerPort = dialog.MixerPort;
         }
     }
 
     private void OpenScriptMaker()
     {
         SaveCurrentEditor();
-        using var dialog = new ScriptMakerForm(_cameras, _mixerIpBox.Text.Trim(), TestDeviceStepAsync);
+        var seconds = (_original.Timeouts ?? new TimeoutSettings()).CameraHttpSeconds;
+        using var dialog = new ScriptMakerForm(_cameras, _mixerIpBox.Text.Trim(), TestDeviceStepAsync, _mixerPort, seconds);
         dialog.ShowDialog(this);
     }
 }

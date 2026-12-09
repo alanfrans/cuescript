@@ -57,7 +57,7 @@ public sealed class CameraHttpRequest
 
 /// <summary>
 /// Builds Fomaku (ajaxcom) and PTZOptics (HTTP-CGI) requests.
-/// Preset recall on the Fomaku matches Alan's FrontCamPos files.
+/// Preset recall on the Fomaku matches the sample ajaxcom preset request.
 /// Other Fomaku szPtzCmd values come from the same ajaxcom API used by similar
 /// cameras (Avonic / CV612 command lists) and are untested on this Fomaku.
 /// </summary>
@@ -74,14 +74,38 @@ public static class CameraProtocol
         return "{\"SysCtrl\":{\"PtzCtrl\":{\"nChanel\":0,\"szPtzCmd\":\"" + szPtzCmd + "\"" + value + "}}}";
     }
 
-    public static string FomakuUrl(string ip, string szPtzCmd, int? byValue)
+    public const int PresetMinimum = 0;
+    public const int PresetMaximum = 254;
+    public const int FomakuSpeedMinimum = 0;
+    public const int FomakuPanSpeedMaximum = 100;
+    public const int FomakuZoomSpeedMaximum = 254;
+    public const int PtzPanSpeedMinimum = 1;
+    public const int PtzPanSpeedMaximum = 24;
+    public const int PtzTiltSpeedMinimum = 1;
+    public const int PtzTiltSpeedMaximum = 20;
+    public const int PtzZoomSpeedMinimum = 0;
+    public const int PtzZoomSpeedMaximum = 7;
+
+    /// <summary>Port 80 is omitted so existing camera URLs stay <c>http://ip/...</c>.</summary>
+    public static string HttpAuthority(string ip, int port)
     {
-        var payload = FomakuPayload(szPtzCmd, byValue);
-        return "http://" + ip.Trim() + "/ajaxcom?szCmd=" + EncodePayload(payload);
+        var host = ip.Trim();
+        if (port is > 0 and <= 65535 && port != CameraDevice.DefaultHttpPort)
+        {
+            return host + ":" + port.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return host;
     }
 
-    public static string PtzUrl(string ip, string query) =>
-        "http://" + ip.Trim() + "/cgi-bin/ptzctrl.cgi?" + query;
+    public static string FomakuUrl(string ip, string szPtzCmd, int? byValue, int port = CameraDevice.DefaultHttpPort)
+    {
+        var payload = FomakuPayload(szPtzCmd, byValue);
+        return "http://" + HttpAuthority(ip, port) + "/ajaxcom?szCmd=" + EncodePayload(payload);
+    }
+
+    public static string PtzUrl(string ip, string query, int port = CameraDevice.DefaultHttpPort) =>
+        "http://" + HttpAuthority(ip, port) + "/cgi-bin/ptzctrl.cgi?" + query;
 
     public static IReadOnlyList<CameraHttpRequest> BuildRequests(ActionStep step, IReadOnlyList<CameraDevice> cameras)
     {
@@ -156,7 +180,7 @@ public static class CameraProtocol
             case CameraAction.PanTilt:
                 var start = FomakuDirectionStart(step.Direction);
                 var stop = FomakuDirectionStop(step.Direction);
-                list.Add(Fomaku(camera, start, Clamp(step.PanSpeed, 0, 100), step.Seconds));
+                list.Add(Fomaku(camera, start, Clamp(step.PanSpeed, FomakuSpeedMinimum, FomakuPanSpeedMaximum), step.Seconds));
                 if (step.Seconds > 0)
                 {
                     list.Add(Fomaku(camera, stop, null));
@@ -164,7 +188,7 @@ public static class CameraProtocol
 
                 break;
             case CameraAction.ZoomIn:
-                list.Add(Fomaku(camera, "zoomadd_start", Clamp(step.ZoomSpeed, 0, 254), step.Seconds));
+                list.Add(Fomaku(camera, "zoomadd_start", Clamp(step.ZoomSpeed, FomakuSpeedMinimum, FomakuZoomSpeedMaximum), step.Seconds));
                 if (step.Seconds > 0)
                 {
                     list.Add(Fomaku(camera, "zoomadd_stop", 0));
@@ -172,7 +196,7 @@ public static class CameraProtocol
 
                 break;
             case CameraAction.ZoomOut:
-                list.Add(Fomaku(camera, "zoomdec_start", Clamp(step.ZoomSpeed, 0, 254), step.Seconds));
+                list.Add(Fomaku(camera, "zoomdec_start", Clamp(step.ZoomSpeed, FomakuSpeedMinimum, FomakuZoomSpeedMaximum), step.Seconds));
                 if (step.Seconds > 0)
                 {
                     list.Add(Fomaku(camera, "zoomdec_stop", 0));
@@ -200,9 +224,9 @@ public static class CameraProtocol
     private static List<CameraHttpRequest> BuildPtzOptics(ActionStep step, CameraDevice camera)
     {
         var list = new List<CameraHttpRequest>();
-        var pan = Clamp(step.PanSpeed, 1, 24);
-        var tilt = Clamp(step.TiltSpeed, 1, 20);
-        var zoom = Clamp(step.ZoomSpeed, 0, 7);
+        var pan = Clamp(step.PanSpeed, PtzPanSpeedMinimum, PtzPanSpeedMaximum);
+        var tilt = Clamp(step.TiltSpeed, PtzTiltSpeedMinimum, PtzTiltSpeedMaximum);
+        var zoom = Clamp(step.ZoomSpeed, PtzZoomSpeedMinimum, PtzZoomSpeedMaximum);
         switch (step.CameraAction)
         {
             case CameraAction.PresetCall:
@@ -254,7 +278,7 @@ public static class CameraProtocol
     private static CameraHttpRequest Fomaku(CameraDevice camera, string cmd, int? byValue, double wait = 0) => new()
     {
         Method = "POST",
-        Url = FomakuUrl(camera.Ip, cmd, byValue),
+        Url = FomakuUrl(camera.Ip, cmd, byValue, camera.Port),
         UseDigest = false,
         CameraName = camera.Name,
         WaitAfterSeconds = wait
@@ -263,7 +287,7 @@ public static class CameraProtocol
     private static CameraHttpRequest Ptz(CameraDevice camera, string query, double wait = 0) => new()
     {
         Method = "GET",
-        Url = PtzUrl(camera.Ip, query),
+        Url = PtzUrl(camera.Ip, query, camera.Port),
         UseDigest = true,
         User = camera.User,
         Password = camera.Password,
@@ -324,7 +348,7 @@ public static class CameraProtocol
     public static int Clamp(int value, int min, int max) => Math.Clamp(value, min, max);
 
     /// <summary>
-    /// Percent-encodes the Fomaku JSON the way Alan's FrontCamPos files do:
+    /// Percent-encodes the Fomaku JSON the way the sample preset requests do:
     /// braces, quotes, spaces and a few symbols become %XX, while ':' and ',' stay as they are.
     /// </summary>
     public static string EncodePayload(string payload)

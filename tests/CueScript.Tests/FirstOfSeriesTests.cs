@@ -11,28 +11,28 @@ public class FirstOfSeriesTests
         new TriggerMapping { Word = "Announcements", Command = "Write-Output announcements" }
     ];
 
-    private static readonly string[] November29Lines =
+    private static readonly string[] SampleLines =
     [
-        "Welcome, We Draw Near to God in Prayer as His People",
-        "Song #142 Worthy, You Are Worthy",
-        "Song #175 O Come, O Come Emmanuel",
-        "Song #176 Come Thou Long Expected Jesus",
-        "God’s People Greet One Another",
-        "Our God Draws Near to Us",
+        "Welcome",
+        "Song #1 Opening Song",
+        "Song #2 Second Song",
+        "Song #3 Third Song",
+        "Team Leads Greet One Another",
+        "Reading",
         "Prayer",
-        "Message: A Great Light Dawned: The Hope of the Child-King (Isaiah 9:1-7)",
-        "God’s People Respond in Love and Faithfulness to Our God",
-        "Worship Through Offerings:",
+        "Message: Sample Topic (part 1)",
+        "Response",
+        "Time for Offerings:",
         "Announcements",
-        "Song #503 Now I Belong to Jesus",
-        "NKJ Numbers 6:24 \"The LORD bless you and keep you.\""
+        "Song #4 Closing Song",
+        "Closing blessing"
     ];
 
     [Fact]
     public void Only_the_first_song_in_each_consecutive_group_has_a_script()
     {
         var session = new ServiceSession();
-        session.LoadLines(November29Lines, SampleTriggers());
+        session.LoadLines(SampleLines, SampleTriggers());
 
         Assert.Equal(13, session.Lines.Count);
         Assert.False(session.Lines[0].HasScript);
@@ -58,7 +58,7 @@ public class FirstOfSeriesTests
 
         Assert.True(session.Lines[11].HasScript);
         Assert.False(session.Lines[11].ScriptSuppressed);
-        Assert.Equal("Song #503 Now I Belong to Jesus", session.Lines[11].Text);
+        Assert.Equal("Song #4 Closing Song", session.Lines[11].Text);
     }
 
     [Fact]
@@ -146,18 +146,18 @@ public class FirstOfSeriesTests
     {
         var triggers = new List<TriggerMapping>
         {
-            new() { Word = "Worthy", Command = "Write-Output worthy" },
+            new() { Word = "Opening", Command = "Write-Output worthy" },
             new() { Word = "Song", Command = "Write-Output song", FirstOfSeries = true }
         };
         var session = new ServiceSession();
         session.LoadLines(
             [
-                "Song #142 Worthy, You Are Worthy",
-                "Song #175 O Come, O Come Emmanuel"
+                "Song #1 Opening Song",
+                "Song #2 Second Song"
             ],
             triggers);
 
-        Assert.Equal("Worthy", session.Lines[0].Trigger!.Word);
+        Assert.Equal("Opening", session.Lines[0].Trigger!.Word);
         Assert.True(session.Lines[0].HasScript);
         Assert.Equal("Song", session.Lines[1].Trigger!.Word);
         Assert.True(session.Lines[1].ScriptSuppressed);

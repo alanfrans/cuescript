@@ -16,9 +16,9 @@ public class ServiceSessionTests
         session.LoadLines(
             new[]
             {
-                "Song #142 Worthy, You Are Worthy",
-                "God’s People Greet One Another",
-                "Message: A Great Light Dawned"
+                "Song #1 Opening Song",
+                "Team Leads Greet One Another",
+                "Message: Sample Topic"
             },
             SampleTriggers());
         return session;

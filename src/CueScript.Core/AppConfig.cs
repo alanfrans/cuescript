@@ -234,6 +234,10 @@ public sealed class AppConfig
     [JsonPropertyName("mixer")]
     public MixerSettings Mixer { get; set; } = new();
 
+    /// <summary>Timeouts and retry intervals. Omitted keys keep the built-in defaults.</summary>
+    [JsonPropertyName("timeouts")]
+    public TimeoutSettings Timeouts { get; set; } = new();
+
     /// <summary>"dark" (default) or "light".</summary>
     [JsonPropertyName("theme")]
     public string Theme { get; set; } = "dark";
@@ -366,6 +370,9 @@ public sealed class AppConfig
         }
 
         config.McpToken = string.IsNullOrWhiteSpace(config.McpToken) ? null : config.McpToken.Trim();
+        config.Timeouts ??= new TimeoutSettings();
+        config.Timeouts.Normalize();
+        NormalizeDevicePorts(config);
 
         return config;
     }
@@ -465,6 +472,23 @@ public sealed class AppConfig
     {
         Cameras ??= new List<CameraDevice>();
         Mixer ??= new MixerSettings();
+        Timeouts ??= new TimeoutSettings();
+    }
+
+    private static void NormalizeDevicePorts(AppConfig config)
+    {
+        foreach (var camera in config.Cameras)
+        {
+            if (camera.Port is < 1 or > 65535)
+            {
+                camera.Port = CameraDevice.DefaultHttpPort;
+            }
+        }
+
+        if (config.Mixer.Port is < 1 or > 65535)
+        {
+            config.Mixer.Port = MixerSettings.DefaultPort;
+        }
     }
 
     public static string? ResolveScriptPath(string? scriptPath, string? configDirectory, string? applicationDirectory)
