@@ -41,6 +41,15 @@ public sealed class ActionStep
     [JsonPropertyName("seconds")]
     public double Seconds { get; set; }
 
+    /// <summary>
+    /// When true, a Delay step ends as soon as the highlight moves to a different line,
+    /// and the steps after it run immediately. Switching Main and Alt on the same line
+    /// does not count. Omitted from JSON when false so older configs stay unchanged.
+    /// </summary>
+    [JsonPropertyName("endEarlyOnLeave")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool EndEarlyOnLeave { get; set; }
+
     [JsonPropertyName("scriptPath")]
     public string? ScriptPath { get; set; }
 
@@ -128,7 +137,7 @@ public sealed class ActionStep
             ActionStepType.Open => string.IsNullOrWhiteSpace(Arguments)
                 ? "Open " + (Path ?? "")
                 : "Open " + Path + " " + Arguments,
-            ActionStepType.Delay => Seconds == 1 ? "Delay 1 second" : "Delay " + FormatSeconds(Seconds) + " seconds",
+            ActionStepType.Delay => DescribeDelay(),
             ActionStepType.PowerShell => !string.IsNullOrWhiteSpace(ScriptPath)
                 ? "PowerShell: " + ScriptPath
                 : "PowerShell: " + (Command ?? ""),
@@ -153,6 +162,12 @@ public sealed class ActionStep
         };
     }
 
+    private string DescribeDelay()
+    {
+        var text = Seconds == 1 ? "Delay 1 second" : "Delay " + FormatSeconds(Seconds) + " seconds";
+        return EndEarlyOnLeave ? text + " (ends early if you move on)" : text;
+    }
+
     private static string FormatSeconds(double seconds)
     {
         if (Math.Abs(seconds - Math.Round(seconds)) < 0.0005)
@@ -172,6 +187,7 @@ public sealed class ActionStep
         Path = Path,
         Arguments = Arguments,
         Seconds = Seconds,
+        EndEarlyOnLeave = EndEarlyOnLeave,
         ScriptPath = ScriptPath,
         Command = Command,
         Note = Note,

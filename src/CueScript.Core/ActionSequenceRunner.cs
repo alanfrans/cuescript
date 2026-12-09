@@ -20,6 +20,9 @@ public interface IActionStepExecutor
 /// Runs an ordered list of steps on a background task. A failed step is logged
 /// and the sequence continues. Callers should not cancel a sequence just because
 /// the operator moved to another line — let it finish, as Stream Deck does.
+/// Pass that move as <c>leaveToken</c> instead. Only a Delay with
+/// <see cref="ActionStep.EndEarlyOnLeave"/> watches it, and the remaining steps
+/// then run immediately. Every other step ignores it.
 /// </summary>
 public sealed class ActionSequenceRunner
 {
@@ -39,7 +42,8 @@ public sealed class ActionSequenceRunner
         ServiceLine line,
         LineOption option,
         Action<string> log,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        CancellationToken leaveToken = default)
     {
         ArgumentNullException.ThrowIfNull(steps);
         ArgumentNullException.ThrowIfNull(line);
@@ -67,8 +71,11 @@ public sealed class ActionSequenceRunner
                 switch (step.Type)
                 {
                     case ActionStepType.Delay:
-                        await _delay(TimeSpan.FromSeconds(Math.Max(0, step.Seconds)), cancellationToken)
-                            .ConfigureAwait(false);
+                        if (await DelayEndedEarlyAsync(step, cancellationToken, leaveToken).ConfigureAwait(false))
+                        {
+                            log("Delay ended early: moved to another item");
+                        }
+
                         break;
                     case ActionStepType.Obs:
                         await _executor.RunObsAsync(step, cancellationToken).ConfigureAwait(false);
@@ -100,5 +107,46 @@ public sealed class ActionSequenceRunner
         }
 
         log("Sequence finished.");
+    }
+
+    /// <summary>
+    /// Returns true when a flagged delay stopped because <paramref name="leaveToken"/>
+    /// fired. Real cancellation still throws.
+    /// </summary>
+    private async Task<bool> DelayEndedEarlyAsync(
+        ActionStep step,
+        CancellationToken cancellationToken,
+        CancellationToken leaveToken)
+    {
+        var duration = TimeSpan.FromSeconds(Math.Max(0, step.Seconds));
+        if (!step.EndEarlyOnLeave)
+        {
+            await _delay(duration, cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (leaveToken.IsCancellationRequested)
+        {
+            return true;
+        }
+
+        if (!leaveToken.CanBeCanceled)
+        {
+            await _delay(duration, cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, leaveToken);
+        try
+        {
+            await _delay(duration, linked.Token).ConfigureAwait(false);
+            return false;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested
+                                                 && leaveToken.IsCancellationRequested)
+        {
+            return true;
+        }
     }
 }

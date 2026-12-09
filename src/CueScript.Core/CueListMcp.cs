@@ -156,7 +156,7 @@ public static class CueScriptMcpTools
     public const string CueListUri = "cuescript://cuelist";
 
     public const string Instructions =
-        "CueScript is showing a live cue list. next_item, previous_item, and go_to_item highlight a row the same way the arrow keys do and do not run steps immediately. Steps run after the highlight delay, or immediately when you call run_current_steps (the same as Enter). The cue list resource is cuescript://cuelist. Passwords and the MCP token are not available.";
+        "CueScript is showing a live cue list. next_item, previous_item, and go_to_item highlight a row the same way the arrow keys do and do not run steps immediately. Steps run after the highlight delay, or immediately when you call run_current_steps (the same as Enter). Moving the highlight with those tools, or with load_cue_list, ends a Delay that has endEarlyOnLeave set, and the steps after it run immediately. Auto-advance by time does the same when it moves the highlight. The cue list resource is cuescript://cuelist. Passwords and the MCP token are not available.";
 
     public static readonly string[] ToolNames =
     [
@@ -227,17 +227,17 @@ public static class CueScriptMcpTools
             (_, _) => Task.FromResult(GetCurrent(session)));
         registry.Register(
             "next_item",
-            "Highlight the next row, the same as the Down arrow. Lands on Main. Does not run steps immediately.",
+            "Highlight the next row, the same as the Down arrow. Lands on Main. Does not run steps immediately. Moving the highlight ends a Delay that has endEarlyOnLeave set, and the steps after it run immediately.",
             EmptySchema,
             (_, _) => Task.FromResult(Move(session, 1)));
         registry.Register(
             "previous_item",
-            "Highlight the previous row, the same as the Up arrow. Lands on Main. Does not run steps immediately.",
+            "Highlight the previous row, the same as the Up arrow. Lands on Main. Does not run steps immediately. Moving the highlight ends a Delay that has endEarlyOnLeave set, and the steps after it run immediately.",
             EmptySchema,
             (_, _) => Task.FromResult(Move(session, -1)));
         registry.Register(
             "go_to_item",
-            "Highlight one row, the same as clicking it. Pass order (the cue's order number from the file) or index (0-based position in the on-screen list, where Begin is 0). Pass one of them, not both. Lands on Main and does not run steps immediately.",
+            "Highlight one row, the same as clicking it. Pass order (the cue's order number from the file) or index (0-based position in the on-screen list, where Begin is 0). Pass one of them, not both. Lands on Main and does not run steps immediately. Moving the highlight ends a Delay that has endEarlyOnLeave set, and the steps after it run immediately.",
             GoToSchema,
             (args, _) => Task.FromResult(GoTo(session, args)));
         registry.Register(
@@ -247,12 +247,12 @@ public static class CueScriptMcpTools
             (_, _) => Task.FromResult(RunCurrent(session)));
         registry.Register(
             "load_cue_list",
-            "Replace the cue list from a file path, or from inline JSON or plain text (one cue per line). Clears visited state. Does not run steps.",
+            "Replace the cue list from a file path, or from inline JSON or plain text (one cue per line). Clears visited state and the highlight, which ends a Delay that has endEarlyOnLeave set. Does not run steps.",
             LoadSchema,
             (args, _) => Task.FromResult(Load(session, args)));
         registry.Register(
             "set_auto_advance",
-            "Turn auto-advance by time on or off. When on, the latest cue whose clock time has arrived is highlighted. Moving away stays until the next cue's time. Duration does not advance the list.",
+            "Turn auto-advance by time on or off. When on, the latest cue whose clock time has arrived is highlighted. Moving away stays until the next cue's time. When that move happens, a Delay with endEarlyOnLeave ends and the steps after it run immediately. Duration does not advance the list.",
             AutoSchema,
             (args, _) => Task.FromResult(SetAutoAdvance(session, args)));
         return registry;
@@ -639,6 +639,10 @@ public static class CueListResourceWriter
         if (step.Type == ActionStepType.Delay)
         {
             obj["seconds"] = step.Seconds;
+            if (step.EndEarlyOnLeave)
+            {
+                obj["endEarlyOnLeave"] = true;
+            }
         }
 
         AddText(obj, "scriptPath", step.ScriptPath);

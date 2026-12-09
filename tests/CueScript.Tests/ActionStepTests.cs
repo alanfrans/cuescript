@@ -178,6 +178,300 @@ public class ActionStepTests
         Assert.Contains(logs, line => line.Contains("Sequence finished", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Flagged_delay_ends_when_leave_is_signaled_and_later_steps_run()
+    {
+        var executed = new List<string>();
+        var logs = new List<string>();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var leave = new CancellationTokenSource();
+        using var unblock = new CancellationTokenSource();
+        var runner = new ActionSequenceRunner(new RecordingExecutor(executed), async (_, token) =>
+        {
+            entered.TrySetResult();
+            await WaitUntilCanceled(token, unblock.Token);
+        });
+
+        var run = runner.RunAsync(
+            ChoirSteps(endEarly: true),
+            new ServiceLine(0, "Choir"),
+            LineOption.Main,
+            logs.Add,
+            leaveToken: leave.Token);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            leave.Cancel();
+            await run.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            unblock.Cancel();
+        }
+
+        Assert.Equal(new[] { "open:start-record", "open:stop-record" }, executed);
+        Assert.Contains(logs, line => line.Contains("Delay ended early: moved to another item", StringComparison.Ordinal));
+        Assert.Contains(logs, line => line.Contains("ends early if you move on", StringComparison.Ordinal));
+        Assert.Contains(logs, line => line.Contains("Sequence finished", StringComparison.Ordinal));
+        Assert.DoesNotContain(logs, line => line.Contains("Sequence cancelled", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Unflagged_delay_ignores_leave_and_the_next_step_waits()
+    {
+        var executed = new List<string>();
+        var logs = new List<string>();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var leave = new CancellationTokenSource();
+        CancellationToken seen = default;
+        var runner = new ActionSequenceRunner(new RecordingExecutor(executed), (_, token) =>
+        {
+            seen = token;
+            entered.TrySetResult();
+            return release.Task;
+        });
+
+        var run = runner.RunAsync(
+            ChoirSteps(endEarly: false),
+            new ServiceLine(0, "Choir"),
+            LineOption.Main,
+            logs.Add,
+            leaveToken: leave.Token);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            leave.Cancel();
+            await Task.Delay(50);
+            Assert.False(seen.IsCancellationRequested);
+            Assert.Equal(new[] { "open:start-record" }, executed);
+            release.TrySetResult();
+            await run.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.Equal(new[] { "open:start-record", "open:stop-record" }, executed);
+        Assert.DoesNotContain(logs, line => line.Contains("ended early", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Flagged_delay_ends_immediately_when_leave_is_already_signaled()
+    {
+        var executed = new List<string>();
+        var logs = new List<string>();
+        using var leave = new CancellationTokenSource();
+        leave.Cancel();
+        using var unblock = new CancellationTokenSource();
+        var runner = new ActionSequenceRunner(new RecordingExecutor(executed), (_, token) => WaitUntilCanceled(token, unblock.Token));
+
+        try
+        {
+            await runner.RunAsync(
+                    ChoirSteps(endEarly: true),
+                    new ServiceLine(0, "Choir"),
+                    LineOption.Main,
+                    logs.Add,
+                    leaveToken: leave.Token)
+                .WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            unblock.Cancel();
+        }
+
+        Assert.Equal(new[] { "open:start-record", "open:stop-record" }, executed);
+        Assert.Contains(logs, line => line.Contains("Delay ended early: moved to another item", StringComparison.Ordinal));
+        Assert.Contains(logs, line => line.Contains("Sequence finished", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Flagged_delay_waits_when_the_operator_stays_on_the_item()
+    {
+        var executed = new List<string>();
+        var logs = new List<string>();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var leave = new CancellationTokenSource();
+        var runner = new ActionSequenceRunner(new RecordingExecutor(executed), (_, token) =>
+        {
+            entered.TrySetResult();
+            return release.Task.WaitAsync(token);
+        });
+
+        var run = runner.RunAsync(
+            ChoirSteps(endEarly: true),
+            new ServiceLine(0, "Choir"),
+            LineOption.Main,
+            logs.Add,
+            leaveToken: leave.Token);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await Task.Delay(50);
+            Assert.Equal(new[] { "open:start-record" }, executed);
+            release.TrySetResult();
+            await run.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.Equal(new[] { "open:start-record", "open:stop-record" }, executed);
+        Assert.DoesNotContain(logs, line => line.Contains("ended early", StringComparison.OrdinalIgnoreCase));
+        Assert.False(leave.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task Real_cancel_during_a_flagged_delay_still_throws()
+    {
+        var executed = new List<string>();
+        var logs = new List<string>();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancel = new CancellationTokenSource();
+        using var leave = new CancellationTokenSource();
+        using var unblock = new CancellationTokenSource();
+        var runner = new ActionSequenceRunner(new RecordingExecutor(executed), async (_, token) =>
+        {
+            entered.TrySetResult();
+            await WaitUntilCanceled(token, unblock.Token);
+        });
+
+        var run = runner.RunAsync(
+            ChoirSteps(endEarly: true),
+            new ServiceLine(0, "Choir"),
+            LineOption.Main,
+            logs.Add,
+            cancel.Token,
+            leave.Token);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        }
+        finally
+        {
+            unblock.Cancel();
+        }
+
+        Assert.Equal(new[] { "open:start-record" }, executed);
+        Assert.Contains(logs, line => line.Contains("Sequence cancelled.", StringComparison.Ordinal));
+        Assert.DoesNotContain(logs, line => line.Contains("ended early", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(logs, line => line.Contains("Sequence finished", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Delay_end_early_round_trips_and_old_configs_stay_unchanged()
+    {
+        var flagged = new ActionStep { Type = ActionStepType.Delay, Seconds = 300, EndEarlyOnLeave = true };
+        Assert.Equal("Delay 300 seconds (ends early if you move on)", flagged.Describe());
+        Assert.Equal("Delay 1 second (ends early if you move on)",
+            new ActionStep { Type = ActionStepType.Delay, Seconds = 1, EndEarlyOnLeave = true }.Describe());
+        Assert.Equal("Delay 300 seconds", new ActionStep { Type = ActionStepType.Delay, Seconds = 300 }.Describe());
+
+        var clone = flagged.Clone();
+        Assert.True(clone.EndEarlyOnLeave);
+        Assert.Equal(300, clone.Seconds);
+        Assert.NotSame(flagged, clone);
+
+        var config = new AppConfig
+        {
+            Triggers =
+            [
+                new TriggerMapping { Word = "Choir", Steps = [flagged] },
+                new TriggerMapping { Word = "Prayer", Steps = [new ActionStep { Type = ActionStepType.Delay, Seconds = 4 }] }
+            ]
+        };
+        var json = config.ToJson();
+        Assert.Contains("\"endEarlyOnLeave\": true", json, StringComparison.Ordinal);
+        Assert.Equal(1, CountOf(json, "endEarlyOnLeave"));
+
+        var loaded = AppConfig.LoadFromJson(json);
+        Assert.True(loaded.Triggers[0].Steps[0].EndEarlyOnLeave);
+        Assert.Equal(300, loaded.Triggers[0].Steps[0].Seconds);
+        Assert.False(loaded.Triggers[1].Steps[0].EndEarlyOnLeave);
+
+        var old = AppConfig.LoadFromJson("""
+            {
+              "triggers": [
+                { "word": "Choir", "steps": [ { "type": "Delay", "seconds": 300 } ] }
+              ]
+            }
+            """);
+        Assert.False(old.Triggers[0].Steps[0].EndEarlyOnLeave);
+        Assert.Equal(300, old.Triggers[0].Steps[0].Seconds);
+        Assert.Equal("Delay 300 seconds", old.Triggers[0].Steps[0].Describe());
+
+        var explicitFalse = AppConfig.LoadFromJson("""
+            {
+              "triggers": [
+                { "word": "Choir", "steps": [ { "type": "Delay", "seconds": 2, "endEarlyOnLeave": false } ] }
+              ]
+            }
+            """);
+        Assert.False(explicitFalse.Triggers[0].Steps[0].EndEarlyOnLeave);
+        Assert.DoesNotContain("endEarlyOnLeave", explicitFalse.ToJson(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Exported_scripts_keep_the_full_delay_and_note_that_early_end_is_inside_the_app()
+    {
+        var cameras = Array.Empty<CameraDevice>();
+        var flagged = new ActionStep { Type = ActionStepType.Delay, Seconds = 300, EndEarlyOnLeave = true };
+        var fractional = new ActionStep { Type = ActionStepType.Delay, Seconds = 1.5, EndEarlyOnLeave = true };
+        var plain = new ActionStep { Type = ActionStepType.Delay, Seconds = 4 };
+        const string note = "In CueScript this delay ends early if you move to another item. A standalone script always waits the full time.";
+
+        var bat = ScriptExporter.BuildBatch([flagged], cameras, includeLogin: false);
+        Assert.Contains("timeout /t 300 /nobreak >nul", bat);
+        Assert.Contains("REM " + note, bat);
+        Assert.True(bat.IndexOf("REM " + note, StringComparison.Ordinal) < bat.IndexOf("timeout /t 300", StringComparison.Ordinal));
+
+        var fractionalBat = ScriptExporter.BuildBatch([fractional], cameras, includeLogin: false);
+        Assert.Contains("Start-Sleep -Seconds 1.5", fractionalBat);
+        Assert.Contains("REM " + note, fractionalBat);
+
+        var plainBat = ScriptExporter.BuildBatch([plain], cameras, includeLogin: false);
+        Assert.Contains("timeout /t 4 /nobreak >nul", plainBat);
+        Assert.DoesNotContain("CueScript this delay", plainBat);
+
+        var ps = ScriptExporter.BuildPowerShell([flagged, plain], cameras, mixer: null, includeLogin: false);
+        Assert.Contains("Start-Sleep -Seconds 300", ps);
+        Assert.Contains("Start-Sleep -Seconds 4", ps);
+        Assert.Contains("# " + note, ps);
+        Assert.Equal(1, CountOf(ps, "CueScript this delay"));
+    }
+
+    private static List<ActionStep> ChoirSteps(bool endEarly) =>
+    [
+        AppConfig.OpenStep("start-record"),
+        new ActionStep { Type = ActionStepType.Delay, Seconds = 300, EndEarlyOnLeave = endEarly },
+        AppConfig.OpenStep("stop-record")
+    ];
+
+    private static async Task WaitUntilCanceled(CancellationToken token, CancellationToken unblock)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, unblock);
+        await Task.Delay(Timeout.Infinite, linked.Token);
+    }
+
+    private static int CountOf(string text, string value)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += value.Length;
+        }
+
+        return count;
+    }
+
     private sealed class RecordingExecutor : IActionStepExecutor
     {
         private readonly List<string> _executed;
