@@ -49,6 +49,8 @@ internal sealed partial class MainForm : Form
     private readonly TextBox _logBox;
     private readonly StatusStrip _status;
     private readonly ToolStripStatusLabel _statusLabel;
+    private CueList? _loadedCues;
+    private McpLoopbackHost? _mcpHost;
 
     public MainForm()
     {
@@ -283,6 +285,8 @@ internal sealed partial class MainForm : Form
             {
                 LoadStartupCues();
             }
+
+            RestartMcpHost();
         };
 
         FormClosing += (_, _) =>
@@ -294,6 +298,7 @@ internal sealed partial class MainForm : Form
         };
         FormClosed += async (_, _) =>
         {
+            StopMcpHost();
             _tickTimer.Stop();
             _animTimer.Stop();
             await _obs.DisposeAsync();
@@ -328,18 +333,26 @@ internal sealed partial class MainForm : Form
         Log($"Config loaded from {_config.LoadedFromPath ?? "built-in defaults"}.");
     }
 
-    private void SaveConfig()
+    private void SaveConfig() => TrySaveConfig(showDialog: true);
+
+    private bool TrySaveConfig(bool showDialog)
     {
         try
         {
             var path = _config.SavePreferred(_applicationDirectory);
             Log("Saved settings to " + path);
+            return true;
         }
         catch (Exception ex)
         {
             Log("Could not save settings: " + ex.Message);
-            MessageBox.Show(this, "Could not save settings: " + ex.Message, "CueScript",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (showDialog)
+            {
+                MessageBox.Show(this, "Could not save settings: " + ex.Message, "CueScript",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+
+            return false;
         }
     }
 
@@ -402,6 +415,7 @@ internal sealed partial class MainForm : Form
 
     private void ApplyCueList(CueList cues)
     {
+        _loadedCues = cues;
         _lastAutoIndex = null;
         _session.LoadCues(cues.Items, _config.Triggers, includeBookends: true, _config.Begin, _config.End);
         _titleLabel.Text = string.IsNullOrWhiteSpace(cues.Title) ? "Cue list" : cues.Title;
@@ -549,6 +563,7 @@ internal sealed partial class MainForm : Form
         _obs.Configure(_config.Obs);
         SaveConfig();
         RefreshLineList();
+        RestartMcpHost();
     }
 
     private void RefreshLineList()
@@ -626,23 +641,7 @@ internal sealed partial class MainForm : Form
             return;
         }
 
-        _syncingSelection = true;
-        try
-        {
-            _lineList.SelectedIndex = _session.CurrentIndex ?? -1;
-        }
-        finally
-        {
-            _syncingSelection = false;
-        }
-
-        if (_session.CurrentIndex is int index)
-        {
-            _lineList.TopIndex = Math.Max(0, index - 3);
-        }
-
-        _lineList.Invalidate();
-        UpdateCurrentStatus();
+        ShowCurrentRow();
     }
 
     private void MoveOption(int delta)
