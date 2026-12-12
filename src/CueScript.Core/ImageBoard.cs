@@ -56,6 +56,10 @@ public sealed class BoardSketchSettings
     [JsonPropertyName("showOriginal")]
     public bool ShowOriginal { get; set; }
 
+    /// <summary>Draw outlines and labels for every zone, so the clickable areas are visible in run mode.</summary>
+    [JsonPropertyName("showWireframe")]
+    public bool ShowWireframe { get; set; }
+
     public void Normalize() => Darkness = Math.Clamp(Darkness, 0, MaxDarkness);
 }
 

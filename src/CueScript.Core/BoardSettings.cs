@@ -16,6 +16,13 @@ public sealed class BoardSettings
     public const int DefaultPlaceholderWidth = 16;
     public const int DefaultPlaceholderHeight = 9;
     public const int DefaultSaveDelayMilliseconds = 500;
+    public const string DefaultWireframeColor = "#1E2A3A";
+    public const int DefaultWireframeAlpha = 220;
+    public const double DefaultWireframeThickness = 1.5;
+    public const bool DefaultWireframeDashed = false;
+    public const string DefaultFocusColor = "#F5A623";
+    public const double DefaultFocusThickness = 3;
+    public const double DefaultNavigationCrossWeight = 2;
 
     private const int MinSketchDimension = 16;
     private const int MaxBlurRadius = 64;
@@ -23,6 +30,10 @@ public sealed class BoardSettings
     private const double MaxMinZoneSize = 0.5;
     private const int MinHandlePixels = 4;
     private const int MaxHandlePixels = 24;
+    private const int MaxAlpha = 255;
+    private const double MaxOutlineThickness = 12;
+    private const double MaxNavigationCrossWeight = 10;
+    private const int HexColorDigits = 6;
 
     /// <summary>Longest side, in pixels, of the working copy the sketch is computed on.</summary>
     [JsonPropertyName("sketchMaxDimension")]
@@ -59,6 +70,42 @@ public sealed class BoardSettings
     [JsonPropertyName("saveDelayMilliseconds")]
     public int SaveDelayMilliseconds { get; set; } = DefaultSaveDelayMilliseconds;
 
+    /// <summary>Outline color for every zone in wireframe mode, as #RRGGBB.</summary>
+    [JsonPropertyName("wireframeColor")]
+    public string WireframeColor { get; set; } = DefaultWireframeColor;
+
+    /// <summary>Outline opacity in wireframe mode, 0 (invisible) to 255.</summary>
+    [JsonPropertyName("wireframeAlpha")]
+    public int WireframeAlpha { get; set; } = DefaultWireframeAlpha;
+
+    /// <summary>Outline width in wireframe mode, in screen pixels.</summary>
+    [JsonPropertyName("wireframeThickness")]
+    public double WireframeThickness { get; set; } = DefaultWireframeThickness;
+
+    /// <summary>Draw wireframe outlines dashed instead of solid.</summary>
+    [JsonPropertyName("wireframeDashed")]
+    public bool WireframeDashed { get; set; } = DefaultWireframeDashed;
+
+    /// <summary>Color of the keyboard focus ring drawn around the focused zone, as #RRGGBB.</summary>
+    [JsonPropertyName("focusColor")]
+    public string FocusColor { get; set; } = DefaultFocusColor;
+
+    /// <summary>Width of the keyboard focus ring, in screen pixels.</summary>
+    [JsonPropertyName("focusThickness")]
+    public double FocusThickness { get; set; } = DefaultFocusThickness;
+
+    /// <summary>
+    /// How much sideways offset counts against a zone when arrow keys move focus. Higher values prefer
+    /// zones straight ahead over nearer zones that are off to the side.
+    /// </summary>
+    [JsonPropertyName("navigationCrossWeight")]
+    public double NavigationCrossWeight { get; set; } = DefaultNavigationCrossWeight;
+
+    public static bool IsHexColor(string? text) =>
+        text is { Length: HexColorDigits + 1 } value
+        && value[0] == '#'
+        && value.AsSpan(1).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0;
+
     public void Normalize()
     {
         SketchMaxDimension = Math.Max(MinSketchDimension, SketchMaxDimension <= 0 ? DefaultSketchMaxDimension : SketchMaxDimension);
@@ -74,5 +121,16 @@ public sealed class BoardSettings
         PlaceholderWidth = PlaceholderWidth < 1 ? DefaultPlaceholderWidth : PlaceholderWidth;
         PlaceholderHeight = PlaceholderHeight < 1 ? DefaultPlaceholderHeight : PlaceholderHeight;
         SaveDelayMilliseconds = Math.Max(0, SaveDelayMilliseconds);
+        WireframeColor = IsHexColor(WireframeColor) ? WireframeColor : DefaultWireframeColor;
+        WireframeAlpha = Math.Clamp(WireframeAlpha, 0, MaxAlpha);
+        WireframeThickness = Positive(WireframeThickness, DefaultWireframeThickness, MaxOutlineThickness);
+        FocusColor = IsHexColor(FocusColor) ? FocusColor : DefaultFocusColor;
+        FocusThickness = Positive(FocusThickness, DefaultFocusThickness, MaxOutlineThickness);
+        NavigationCrossWeight = double.IsFinite(NavigationCrossWeight) && NavigationCrossWeight >= 0
+            ? Math.Min(NavigationCrossWeight, MaxNavigationCrossWeight)
+            : DefaultNavigationCrossWeight;
     }
+
+    private static double Positive(double value, double fallback, double max) =>
+        double.IsFinite(value) && value > 0 ? Math.Min(value, max) : fallback;
 }

@@ -213,4 +213,56 @@ public class ImageBoardTests
         Assert.Equal(BoardSketchSettings.FallbackDarkness, config.Board.DefaultDarkness);
         Assert.Equal(BoardSettings.DefaultSaveDelayMilliseconds, config.Board.SaveDelayMilliseconds);
     }
+
+    [Fact]
+    public void Wireframe_flag_round_trips_in_the_board_file()
+    {
+        var board = new ImageBoard { Sketch = new BoardSketchSettings { ShowWireframe = true } };
+
+        var json = ImageBoardStore.ToJson(board);
+        var reread = ImageBoardStore.Parse(json);
+
+        Assert.True(reread.Sketch.ShowWireframe);
+        Assert.True(JsonNode.Parse(json)!["sketch"]!["showWireframe"]!.GetValue<bool>());
+        Assert.False(ImageBoardStore.Parse("{}").Sketch.ShowWireframe);
+    }
+
+    [Fact]
+    public void Wireframe_and_focus_tunables_normalize_to_safe_values()
+    {
+        var config = AppConfig.LoadFromJson("""
+            {
+              "board": {
+                "wireframeColor": "not-a-color",
+                "wireframeAlpha": 999,
+                "wireframeThickness": -2,
+                "wireframeDashed": true,
+                "focusColor": "#f5a623",
+                "focusThickness": 100,
+                "navigationCrossWeight": -1
+              }
+            }
+            """);
+
+        Assert.Equal(BoardSettings.DefaultWireframeColor, config.Board.WireframeColor);
+        Assert.Equal(255, config.Board.WireframeAlpha);
+        Assert.Equal(BoardSettings.DefaultWireframeThickness, config.Board.WireframeThickness);
+        Assert.True(config.Board.WireframeDashed);
+        Assert.Equal("#f5a623", config.Board.FocusColor);
+        Assert.Equal(12, config.Board.FocusThickness);
+        Assert.Equal(BoardSettings.DefaultNavigationCrossWeight, config.Board.NavigationCrossWeight);
+    }
+
+    [Theory]
+    [InlineData("#000000", true)]
+    [InlineData("#AbCdEf", true)]
+    [InlineData("000000", false)]
+    [InlineData("#12345", false)]
+    [InlineData("#1234567", false)]
+    [InlineData("#GGGGGG", false)]
+    [InlineData(null, false)]
+    public void Hex_colors_are_six_digits_with_a_hash(string? text, bool expected)
+    {
+        Assert.Equal(expected, BoardSettings.IsHexColor(text));
+    }
 }
