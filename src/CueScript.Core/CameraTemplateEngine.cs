@@ -43,12 +43,15 @@ public static class CameraTemplateEngine
         _ => "Left"
     };
 
-    public static List<CameraHttpRequest> Build(ActionStep step, CameraDevice camera, CameraProfile profile)
+    public static List<CameraHttpRequest> Build(ActionStep step, CameraDevice camera, CameraProfile profile) =>
+        BuildNamed(ActionKey(step), step, camera, profile);
+
+    /// <summary>Builds one profile action by its key. A duration still appends that action's stop command.</summary>
+    public static List<CameraHttpRequest> BuildNamed(string key, ActionStep step, CameraDevice camera, CameraProfile profile)
     {
-        var key = ActionKey(step);
         if (!profile.TryGetAction(key, out var action))
         {
-            if (step.CameraAction == CameraAction.Absolute)
+            if (string.Equals(key, "absolute", StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException("Absolute position is PTZOptics only.");
             }

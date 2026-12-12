@@ -123,6 +123,23 @@ public sealed class CameraProfile
     [JsonIgnore]
     public bool UseDigest => string.Equals(Auth, "digest", StringComparison.Ordinal);
 
+    public bool UsesPlaceholder(string name)
+    {
+        var token = "{" + name + "}";
+        foreach (var action in Actions.Values)
+        {
+            foreach (var command in action.Commands)
+            {
+                if (command.Template.Contains(token, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     public bool TryGetAction(string key, out CameraActionDefinition action)
     {
         if (Actions.TryGetValue(key, out var found) && found is not null)

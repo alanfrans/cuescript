@@ -424,8 +424,11 @@ internal sealed partial class SettingsForm : Form
         devices.Click += (_, _) => EditDevices();
         var maker = SettingsUi.ActionButton("Script Maker…");
         maker.Click += (_, _) => OpenScriptMaker();
+        var cameraTypes = SettingsUi.ActionButton("Camera types…");
+        cameraTypes.Click += (_, _) => OpenCameraTypes();
         buttons.Controls.Add(devices);
         buttons.Controls.Add(maker);
+        buttons.Controls.Add(cameraTypes);
 
         Controls.Add(body);
         Controls.Add(buttons);
@@ -1106,6 +1109,15 @@ internal sealed partial class SettingsForm
         SaveCurrentEditor();
         var seconds = (_original.Timeouts ?? new TimeoutSettings()).CameraHttpSeconds;
         using var dialog = new ScriptMakerForm(_cameras, _mixerIpBox.Text.Trim(), TestDeviceStepAsync, _mixerPort, seconds);
+        dialog.ShowDialog(this);
+    }
+
+    private void OpenCameraTypes()
+    {
+        SaveCurrentEditor();
+        var seconds = (_original.Timeouts ?? new TimeoutSettings()).CameraHttpSeconds;
+        var folder = CameraProfileCatalog.FolderFor(_original.LoadedFromPath, AppContext.BaseDirectory);
+        using var dialog = new CameraTypesForm(folder, _cameras, TimeSpan.FromSeconds(seconds < 1 ? TimeoutSettings.DefaultCameraHttpSeconds : seconds));
         dialog.ShowDialog(this);
     }
 }

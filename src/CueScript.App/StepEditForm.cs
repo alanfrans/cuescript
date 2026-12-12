@@ -467,23 +467,21 @@ internal sealed partial class StepEditForm
             return;
         }
 
-        var types = SelectedCameraTypes().Distinct().ToList();
-        var fomakuOnly = types.Count > 0 && types.All(type => type == CameraType.Fomaku);
-        var ptzOnly = types.Count > 0 && types.All(type => type == CameraType.PTZOptics);
+        var profiles = SelectedProfiles();
+        var hideAbsolute = profiles.Count > 0 && profiles.All(profile => !profile.TryGetAction("absolute", out _));
         _cameraActionBox.Items.Clear();
         _cameraActionBox.Items.Add(new CameraChoice(CameraAction.PresetCall, "Go to preset"));
         _cameraActionBox.Items.Add(new CameraChoice(CameraAction.PresetSet, "Save current position as preset"));
         _cameraActionBox.Items.Add(new CameraChoice(CameraAction.PanTilt, "Pan/tilt for a time, then stop"));
         _cameraActionBox.Items.Add(new CameraChoice(CameraAction.ZoomIn, "Zoom in for a time, then stop"));
         _cameraActionBox.Items.Add(new CameraChoice(CameraAction.ZoomOut, "Zoom out for a time, then stop"));
-        if (!fomakuOnly)
+        if (!hideAbsolute)
         {
-            _cameraActionBox.Items.Add(new CameraChoice(CameraAction.Absolute, "Absolute position (PTZOptics)"));
+            _cameraActionBox.Items.Add(new CameraChoice(CameraAction.Absolute, "Absolute position"));
         }
 
         _cameraActionBox.Items.Add(new CameraChoice(CameraAction.Home, "Home"));
         _cameraActionBox.Items.Add(new CameraChoice(CameraAction.Stop, "Stop"));
-        _ = ptzOnly;
 
         var index = 0;
         for (var i = 0; i < _cameraActionBox.Items.Count; i++)
@@ -517,8 +515,8 @@ internal sealed partial class StepEditForm
     private void UpdateCameraRows()
     {
         var action = CurrentCameraAction();
-        var types = SelectedCameraTypes().ToList();
-        var hasFomaku = types.Contains(CameraType.Fomaku);
+        var profiles = SelectedProfiles();
+        var hideTilt = profiles.Count > 0 && profiles.Any(profile => !profile.UsesPlaceholder("tiltSpeed"));
         var preset = action is CameraAction.PresetCall or CameraAction.PresetSet;
         var pan = action == CameraAction.PanTilt;
         var zoom = action is CameraAction.ZoomIn or CameraAction.ZoomOut;
@@ -526,11 +524,73 @@ internal sealed partial class StepEditForm
         SetRowVisible(_presetBox, preset);
         SetRowVisible(_directionBox, pan);
         SetRowVisible(_panSpeedBox, pan || abs);
-        SetRowVisible(_tiltSpeedBox, (pan || abs) && !hasFomaku);
+        SetRowVisible(_tiltSpeedBox, (pan || abs) && !hideTilt);
         SetRowVisible(_zoomSpeedBox, zoom);
         SetRowVisible(_moveSecondsBox, pan || zoom);
         SetRowVisible(_panPosBox, abs);
         SetRowVisible(_tiltPosBox, abs);
+        ApplySpeedLimits(profiles);
+        if (_cameraActionBox is not null)
+        {
+            var note = profiles.FirstOrDefault(profile => profile.Name == CameraType.Fomaku)?.Notes
+                ?? profiles.FirstOrDefault()?.Notes
+                ?? CameraProtocol.FomakuUntestedNote;
+            _tip.SetToolTip(_cameraActionBox, note);
+        }
+    }
+
+    private List<CameraProfile> SelectedProfiles()
+    {
+        var profiles = new List<CameraProfile>();
+        foreach (var type in SelectedCameraTypes().Distinct())
+        {
+            var profile = CameraProfileCatalog.Active.Find(type);
+            if (profile is not null)
+            {
+                profiles.Add(profile);
+            }
+        }
+
+        return profiles;
+    }
+
+    private void ApplySpeedLimits(List<CameraProfile> profiles)
+    {
+        if (profiles.Count == 0)
+        {
+            return;
+        }
+
+        FitRange(_presetBox, profiles.Max(profile => profile.Ranges.PresetMin), profiles.Min(profile => profile.Ranges.PresetMax));
+        FitRange(_panSpeedBox, profiles.Max(profile => profile.Ranges.PanSpeedMin), profiles.Min(profile => profile.Ranges.PanSpeedMax));
+        FitRange(_tiltSpeedBox, profiles.Max(profile => profile.Ranges.TiltSpeedMin), profiles.Min(profile => profile.Ranges.TiltSpeedMax));
+        FitRange(_zoomSpeedBox, profiles.Max(profile => profile.Ranges.ZoomSpeedMin), profiles.Min(profile => profile.Ranges.ZoomSpeedMax));
+    }
+
+    private static void FitRange(NumericUpDown? box, int min, int max)
+    {
+        if (box is null || min > max)
+        {
+            return;
+        }
+
+        var low = (decimal)min;
+        var high = (decimal)max;
+        var value = Math.Clamp(box.Value, low, high);
+        if (high > box.Maximum)
+        {
+            box.Maximum = high;
+        }
+
+        if (low < box.Minimum)
+        {
+            box.Minimum = low;
+        }
+
+        box.Value = value;
+        box.Minimum = low;
+        box.Maximum = high;
+        box.Value = Math.Clamp(value, box.Minimum, box.Maximum);
     }
 
     private void UpdateMixerRows()

@@ -27,33 +27,65 @@ internal sealed class DevicesForm : Form
     {
         Load += (_, _) => { Theme.Apply(this); DialogChrome.Apply(this); };
         Text = "Cameras and mixer";
-        Width = 860;
-        Height = 460;
+        Width = 980;
+        Height = 500;
         StartPosition = FormStartPosition.CenterParent;
         Font = new Font("Segoe UI", 10.5F);
         MinimizeBox = false;
         ShowInTaskbar = false;
 
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "name", HeaderText = "Name" });
-        var type = new DataGridViewComboBoxColumn { Name = "type", HeaderText = "Type" };
-        type.Items.AddRange("Fomaku", "PTZOptics");
+        var type = new DataGridViewComboBoxColumn { Name = "type", HeaderText = "Type", DisplayStyle = DataGridViewComboBoxDisplayStyle.DropDownButton };
+        foreach (var profile in CameraProfileCatalog.Active.Profiles)
+        {
+            type.Items.Add(profile.Name);
+        }
+
+        foreach (var camera in cameras)
+        {
+            var shown = CameraType.Canonical(camera.Type);
+            if (shown.Length > 0 && !type.Items.Contains(shown))
+            {
+                type.Items.Add(shown);
+            }
+        }
+
         _grid.Columns.Add(type);
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "ip", HeaderText = "IP address" });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "port", HeaderText = "HTTP port" });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "user", HeaderText = "User (PTZOptics)" });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "password", HeaderText = "Password (PTZOptics)" });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "port", HeaderText = "Port" });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "address", HeaderText = "Address" });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "user", HeaderText = "User" });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "password", HeaderText = "Password" });
+        _grid.DataError += (_, e) => e.ThrowException = false;
 
         foreach (var camera in cameras)
         {
             var port = camera.Port is >= 1 and <= 65535 ? camera.Port : CameraDevice.DefaultHttpPort;
-            _grid.Rows.Add(camera.Name, camera.Type.ToString(), camera.Ip, port.ToString(), camera.User ?? "", camera.Password ?? "");
+            var shown = CameraType.Canonical(camera.Type);
+            _grid.Rows.Add(
+                camera.Name,
+                shown.Length == 0 ? CameraType.PTZOptics : shown,
+                camera.Ip,
+                port.ToString(),
+                camera.Address?.ToString() ?? "",
+                camera.User ?? "",
+                camera.Password ?? "");
         }
+
+        _grid.CurrentCellDirtyStateChanged += (_, _) =>
+        {
+            if (_grid.IsCurrentCellDirty)
+            {
+                _grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+            }
+        };
+        _grid.CellValueChanged += (_, e) => ApplyProfilePort(e.RowIndex, e.ColumnIndex);
 
         _mixerIp.Text = mixerIp;
         _mixerPort.Value = mixerPort is >= 1 and <= 65535 ? mixerPort : MixerSettings.DefaultPort;
 
         var add = new FlatButton { Text = "Add camera", AutoSize = true };
-        add.Click += (_, _) => _grid.Rows.Add("New camera", "PTZOptics", "", CameraDevice.DefaultHttpPort.ToString(), "", "");
+        add.Click += (_, _) => _grid.Rows.Add("New camera", CameraType.PTZOptics, "", CameraDevice.DefaultHttpPort.ToString(), "", "", "");
         var remove = new FlatButton { Text = "Remove camera", AutoSize = true };
         remove.Click += (_, _) =>
         {
@@ -82,12 +114,14 @@ internal sealed class DevicesForm : Form
         var note = new Label
         {
             Dock = DockStyle.Top,
-            Height = 88,
+            Height = 120,
             AutoSize = false,
             Padding = new Padding(8),
             Text = "Logins are saved in config.json next to the app, the same way as the OBS password. " +
-                   "Fomako cameras do not use a login. Leave user and password blank unless a camera asks for them. " +
-                   "HTTP port 80 is left off the camera URL. Mixer port 80 is left off the websocket URL."
+                   "Fomaku cameras do not use a login. Digest profiles, such as PTZOptics, send the user and password on this row. " +
+                   "VISCA does not use a login. Port 80 is left off an HTTP URL. " +
+                   "VISCA over IP defaults to UDP port 52381, and VISCA TCP defaults to port 5678. " +
+                   "Address is the VISCA camera number from 1 to 7. Leave it blank to use the profile default."
         };
 
         var ok = new FlatButton { Text = "OK", AutoSize = true };
@@ -123,14 +157,28 @@ internal sealed class DevicesForm : Form
             }
 
             var typeText = CameraType.Canonical(Convert.ToString(row.Cells["type"].Value));
+            if (!TryParseAddress(row.Cells["address"].Value, out var address, out var addressError))
+            {
+                MessageBox.Show(this, "Camera \"" + name + "\": " + addressError, "Cameras and mixer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            var profile = CameraProfileCatalog.Active.Find(typeText);
+            if (address is < 1 or > 7 && profile is { IsVisca: true })
+            {
+                MessageBox.Show(this, "Camera \"" + name + "\": VISCA camera address must be from 1 to 7.", "Cameras and mixer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             cameras.Add(new CameraDevice
             {
                 Name = name,
                 Type = typeText.Length == 0 ? CameraType.PTZOptics : typeText,
                 Ip = Convert.ToString(row.Cells["ip"].Value)?.Trim() ?? "",
-                Port = ParsePort(row.Cells["port"].Value, CameraDevice.DefaultHttpPort),
+                Port = ParsePort(row.Cells["port"].Value, profile?.DefaultPort ?? CameraDevice.DefaultHttpPort),
                 User = NullIfEmpty(Convert.ToString(row.Cells["user"].Value)),
-                Password = NullIfEmpty(Convert.ToString(row.Cells["password"].Value))
+                Password = NullIfEmpty(Convert.ToString(row.Cells["password"].Value)),
+                Address = address
             });
         }
 
@@ -139,6 +187,70 @@ internal sealed class DevicesForm : Form
         MixerPort = (int)_mixerPort.Value;
         DialogResult = DialogResult.OK;
         Close();
+    }
+
+    private void ApplyProfilePort(int rowIndex, int columnIndex)
+    {
+        if (rowIndex < 0 || columnIndex < 0 || _grid.Columns[columnIndex].Name != "type")
+        {
+            return;
+        }
+
+        var row = _grid.Rows[rowIndex];
+        var profile = CameraProfileCatalog.Active.Find(Convert.ToString(row.Cells["type"].Value));
+        if (profile is null)
+        {
+            return;
+        }
+
+        var portText = Convert.ToString(row.Cells["port"].Value)?.Trim();
+        if (string.IsNullOrEmpty(portText) || IsKnownDefaultPort(portText))
+        {
+            row.Cells["port"].Value = profile.DefaultPort.ToString();
+        }
+    }
+
+    private static bool IsKnownDefaultPort(string text)
+    {
+        if (!int.TryParse(text, out var port))
+        {
+            return true;
+        }
+
+        if (port is 80 or 52381 or 5678 or 1259)
+        {
+            return true;
+        }
+
+        foreach (var profile in CameraProfileCatalog.Active.Profiles)
+        {
+            if (profile.DefaultPort == port)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryParseAddress(object? value, out int? address, out string error)
+    {
+        address = null;
+        error = string.Empty;
+        var text = Convert.ToString(value)?.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            return true;
+        }
+
+        if (!int.TryParse(text, out var number))
+        {
+            error = "Address must be a whole number, or blank.";
+            return false;
+        }
+
+        address = number;
+        return true;
     }
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

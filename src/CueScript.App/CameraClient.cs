@@ -11,9 +11,32 @@ internal static class CameraClient
         IReadOnlyList<CameraDevice> cameras,
         Action<string> log,
         CancellationToken cancellationToken,
+        TimeSpan? httpTimeout = null,
+        CameraProfileCatalog? profiles = null)
+    {
+        var requests = CameraProtocol.BuildRequests(step, cameras, profiles);
+        await SendAll(requests, log, cancellationToken, httpTimeout).ConfigureAwait(false);
+    }
+
+    public static async Task ExecuteProfileActionAsync(
+        string actionKey,
+        ActionStep step,
+        CameraDevice camera,
+        CameraProfile profile,
+        Action<string> log,
+        CancellationToken cancellationToken,
         TimeSpan? httpTimeout = null)
     {
-        var requests = CameraProtocol.BuildRequests(step, cameras);
+        var requests = CameraTemplateEngine.BuildNamed(actionKey, step, camera, profile);
+        await SendAll(requests, log, cancellationToken, httpTimeout).ConfigureAwait(false);
+    }
+
+    private static async Task SendAll(
+        IReadOnlyList<CameraHttpRequest> requests,
+        Action<string> log,
+        CancellationToken cancellationToken,
+        TimeSpan? httpTimeout)
+    {
         foreach (var request in requests)
         {
             if (request.IsVisca)
