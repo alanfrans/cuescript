@@ -5,17 +5,19 @@ namespace CueScript.App;
 internal enum NavPage
 {
     Service,
+    Board,
     WebPage,
     Log,
     Settings
 }
 
-/// <summary>Left navigation rail: Cues, Web page, Log, and a Settings shortcut.</summary>
+/// <summary>Left navigation rail: Cues, Board, Web page, Log, and a Settings shortcut.</summary>
 internal sealed class NavRail : Panel
 {
     private static readonly (NavPage Page, string Glyph, string Label)[] Items =
     [
         (NavPage.Service, "☰", "Cues"),
+        (NavPage.Board, "▦", "Board"),
         (NavPage.WebPage, "▤", "Web page"),
         (NavPage.Log, "≡", "Log"),
         (NavPage.Settings, "⚙", "Settings")
@@ -111,6 +113,14 @@ internal sealed class NavRail : Panel
                     g.FillEllipse(dot, box.X, y - 2 * scale, 4 * scale, 4 * scale);
                 }
 
+                break;
+            case NavPage.Board:
+                using (var frame = Theme.RoundedRect(new RectangleF(box.X + 1 * scale, box.Y + 3 * scale, box.Width - 2 * scale, box.Height - 6 * scale), 3 * scale))
+                {
+                    g.DrawPath(pen, frame);
+                }
+
+                g.DrawRectangle(pen, box.X + 6 * scale, box.Y + 8 * scale, 8 * scale, 6 * scale);
                 break;
             case NavPage.WebPage:
                 g.DrawEllipse(pen, box.X + 1 * scale, box.Y + 1 * scale, box.Width - 2 * scale, box.Height - 2 * scale);
