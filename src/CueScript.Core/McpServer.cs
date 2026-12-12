@@ -29,7 +29,7 @@ public sealed class McpServer
         _tools = tools ?? throw new ArgumentNullException(nameof(tools));
         _resources = resources ?? EmptyResourceProvider.Instance;
         _serverName = string.IsNullOrWhiteSpace(serverName) ? "cuescript" : serverName.Trim();
-        _serverVersion = string.IsNullOrWhiteSpace(serverVersion) ? "2.0.0" : serverVersion.Trim();
+        _serverVersion = string.IsNullOrWhiteSpace(serverVersion) ? "2.1.0" : serverVersion.Trim();
         _instructions = instructions ?? "MCP server.";
     }
 
