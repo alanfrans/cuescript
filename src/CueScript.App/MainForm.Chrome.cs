@@ -118,6 +118,7 @@ internal sealed partial class MainForm
         {
             RefreshBoardScripts();
             _boardView.BringToFront();
+            _boardView.ActivateBoard();
         }
         else
         {

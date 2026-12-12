@@ -39,6 +39,9 @@ internal sealed class BoardCanvas : Control
     private int? _selected;
     private int? _hover;
     private int? _pressed;
+    private int? _focus;
+    private bool _showWireframe;
+    private bool _activationKeyHeld;
     private BoardRect? _draft;
     private PointerDrag? _drag;
 
@@ -72,6 +75,8 @@ internal sealed class BoardCanvas : Control
 
     public event EventHandler<BoardZone>? ZoneRunRequested;
 
+    public event EventHandler? WireframeToggleRequested;
+
     public bool EditMode
     {
         get => _editMode;
@@ -99,6 +104,23 @@ internal sealed class BoardCanvas : Control
 
     public bool ShowOriginal { get; set; }
 
+    public bool ShowWireframe
+    {
+        get => _showWireframe;
+        set
+        {
+            if (_showWireframe == value)
+            {
+                return;
+            }
+
+            _showWireframe = value;
+            Invalidate();
+        }
+    }
+
+    public int? FocusedIndex => _focus;
+
     public int? SelectedIndex => _selected;
 
     public BoardZone? SelectedZone => _selected is int index && index < _zones.Count ? _zones[index] : null;
@@ -107,10 +129,18 @@ internal sealed class BoardCanvas : Control
     {
         _zones = zones ?? throw new ArgumentNullException(nameof(zones));
         _selected = null;
+        _focus = null;
         _hover = null;
         _pressed = null;
         _drag = null;
         _draft = null;
+        Invalidate();
+    }
+
+    /// <summary>Puts keyboard focus on the top-left zone, or clears it when the board has no zones.</summary>
+    public void ResetFocus()
+    {
+        _focus = BoardNavigation.TopLeft(_zones);
         Invalidate();
     }
 
@@ -152,6 +182,7 @@ internal sealed class BoardCanvas : Control
         _zones.RemoveAt(index);
         _selected = null;
         _hover = null;
+        _focus = _focus is int focused && focused > index ? focused - 1 : _focus == index ? null : _focus;
         ZonesEdited?.Invoke(this, EventArgs.Empty);
         SelectionChanged?.Invoke(this, EventArgs.Empty);
         Invalidate();
@@ -248,6 +279,7 @@ internal sealed class BoardCanvas : Control
         {
             _pressed = hit;
             _hover = hit;
+            _focus = hit;
             StartDrag(DragKind.Press, hit, BoardHandle.None, e.X, e.Y, frame);
             Invalidate();
         }
@@ -332,15 +364,100 @@ internal sealed class BoardCanvas : Control
         }
     }
 
+    protected override bool IsInputKey(Keys keyData)
+    {
+        var key = keyData & Keys.KeyCode;
+        return key is Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Enter or Keys.Space
+            || base.IsInputKey(keyData);
+    }
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        base.OnGotFocus(e);
+        if (_focus is null)
+        {
+            ResetFocus();
+        }
+
+        Invalidate();
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        base.OnLostFocus(e);
+        _activationKeyHeld = false;
+        Invalidate();
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (e.Modifiers != Keys.None)
+        {
+            return;
+        }
+
         if (e.KeyCode == Keys.Delete && _editMode && _selected is not null)
         {
             DeleteSelected();
-            e.Handled = true;
-            e.SuppressKeyPress = true;
+            MarkHandled(e);
+            return;
         }
+
+        if (e.KeyCode == Keys.W)
+        {
+            WireframeToggleRequested?.Invoke(this, EventArgs.Empty);
+            MarkHandled(e);
+            return;
+        }
+
+        if (_editMode)
+        {
+            return;
+        }
+
+        if (ArrowDirection(e.KeyCode) is BoardDirection direction)
+        {
+            _focus = BoardNavigation.Move(_zones, _focus, direction, Settings.NavigationCrossWeight);
+            Invalidate();
+            MarkHandled(e);
+            return;
+        }
+
+        if (e.KeyCode is Keys.Enter or Keys.Space)
+        {
+            if (!_activationKeyHeld && _focus is int focused && focused < _zones.Count)
+            {
+                _activationKeyHeld = true;
+                ZoneRunRequested?.Invoke(this, _zones[focused]);
+            }
+
+            MarkHandled(e);
+        }
+    }
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        base.OnKeyUp(e);
+        if (e.KeyCode is Keys.Enter or Keys.Space)
+        {
+            _activationKeyHeld = false;
+        }
+    }
+
+    private static BoardDirection? ArrowDirection(Keys key) => key switch
+    {
+        Keys.Left => BoardDirection.Left,
+        Keys.Right => BoardDirection.Right,
+        Keys.Up => BoardDirection.Up,
+        Keys.Down => BoardDirection.Down,
+        _ => null
+    };
+
+    private static void MarkHandled(KeyEventArgs e)
+    {
+        e.Handled = true;
+        e.SuppressKeyPress = true;
     }
 
     private double ViewScale => DeviceDpi / 96.0;
@@ -485,18 +602,20 @@ internal sealed class BoardCanvas : Control
         var hovered = !_editMode && _hover == index;
         var pressed = hovered && _pressed == index;
 
-        var alpha = pressed ? PressedFillAlpha : hovered ? HoverFillAlpha : selected ? SelectedFillAlpha : IdleFillAlpha;
+        var wireframe = _showWireframe;
+        var alpha = pressed ? PressedFillAlpha : hovered ? HoverFillAlpha : selected ? SelectedFillAlpha : wireframe ? 0 : IdleFillAlpha;
         using var path = Theme.RoundedRect(rect, (float)(CornerRadiusPixels * scale));
-        using (var fill = new SolidBrush(Theme.WithAlpha(theme.Accent, alpha)))
+        if (alpha > 0)
         {
+            using var fill = new SolidBrush(Theme.WithAlpha(theme.Accent, alpha));
             g.FillPath(fill, path);
         }
 
-        var borderColor = selected ? theme.AccentAlt : pressed ? theme.Text : Theme.WithAlpha(theme.Accent, BorderAlpha);
-        var borderWidth = selected ? SelectedBorderWidthPixels : pressed ? PressedBorderWidthPixels : BorderWidthPixels;
+        var borderColor = selected ? theme.AccentAlt : pressed ? theme.Text : wireframe ? WireframeOutline : Theme.WithAlpha(theme.Accent, BorderAlpha);
+        var borderWidth = selected ? SelectedBorderWidthPixels : pressed ? PressedBorderWidthPixels : wireframe ? (float)Settings.WireframeThickness : BorderWidthPixels;
         using (var pen = new Pen(borderColor, borderWidth * (float)scale))
         {
-            if (selected)
+            if (selected || (wireframe && Settings.WireframeDashed))
             {
                 pen.DashStyle = DashStyle.Dash;
             }
@@ -509,6 +628,22 @@ internal sealed class BoardCanvas : Control
         {
             DrawHandles(g, theme, rect);
         }
+
+        if (!_editMode && Focused && _focus == index)
+        {
+            DrawFocusRing(g, rect, scale);
+        }
+    }
+
+    private Color WireframeOutline => Color.FromArgb(Settings.WireframeAlpha, ColorTranslator.FromHtml(Settings.WireframeColor));
+
+    private void DrawFocusRing(Graphics g, RectangleF rect, double scale)
+    {
+        var thickness = (float)(Settings.FocusThickness * scale);
+        var ring = RectangleF.Inflate(rect, thickness, thickness);
+        using var path = Theme.RoundedRect(ring, (float)(CornerRadiusPixels * scale) + thickness);
+        using var pen = new Pen(ColorTranslator.FromHtml(Settings.FocusColor), thickness);
+        g.DrawPath(pen, path);
     }
 
     private void DrawLabel(Graphics g, Theme theme, RectangleF rect, string text)

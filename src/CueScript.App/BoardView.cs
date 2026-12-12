@@ -26,6 +26,7 @@ internal sealed class BoardView : Panel
     private readonly FlatButton _chooseImage;
     private readonly FlatButton _openBoard;
     private readonly FlatButton _editButton;
+    private readonly FlatButton _wireframeButton;
     private readonly CheckBox _showOriginal;
     private readonly Label _darknessCaption;
     private readonly TrackBar _darkness;
@@ -68,6 +69,9 @@ internal sealed class BoardView : Panel
         _openBoard.Click += (_, _) => OpenBoardDialog();
         _editButton = new FlatButton { Text = "Edit zones", Size = new Size(130, 34), Margin = new Padding(0, 0, 8, 0) };
         _editButton.Click += (_, _) => SetEditMode(!_canvas.EditMode);
+        _wireframeButton = new FlatButton { Text = "Wireframe (W)", Size = new Size(150, 34), Margin = new Padding(0, 0, 8, 0) };
+        _wireframeButton.Click += (_, _) => ToggleWireframe();
+        _canvas.WireframeToggleRequested += (_, _) => ToggleWireframe();
 
         _showOriginal = new CheckBox
         {
@@ -85,6 +89,7 @@ internal sealed class BoardView : Panel
             _board.Sketch.ShowOriginal = _showOriginal.Checked;
             _canvas.ShowOriginal = _showOriginal.Checked;
             MarkDirty();
+            FocusCanvas();
         };
 
         _darknessCaption = new Label
@@ -123,6 +128,7 @@ internal sealed class BoardView : Panel
         _toolbarFlow.Controls.Add(_chooseImage);
         _toolbarFlow.Controls.Add(_openBoard);
         _toolbarFlow.Controls.Add(_editButton);
+        _toolbarFlow.Controls.Add(_wireframeButton);
         _toolbarFlow.Controls.Add(_showOriginal);
         _toolbarFlow.Controls.Add(_darknessCaption);
         _toolbarFlow.Controls.Add(_darkness);
@@ -159,7 +165,11 @@ internal sealed class BoardView : Panel
         };
         _scriptBox.SelectedIndexChanged += (_, _) => OnScriptChanged();
         _deleteButton = new FlatButton { Text = "Delete zone", Size = new Size(SidePanelFieldWidth, 34), Margin = new Padding(0, 14, 0, 0), Enabled = false };
-        _deleteButton.Click += (_, _) => _canvas.DeleteSelected();
+        _deleteButton.Click += (_, _) =>
+        {
+            _canvas.DeleteSelected();
+            FocusCanvas();
+        };
 
         _sideFlow = new FlowLayoutPanel
         {
@@ -374,8 +384,34 @@ internal sealed class BoardView : Panel
         }
 
         _canvas.ShowOriginal = _board.Sketch.ShowOriginal;
+        _canvas.ShowWireframe = _board.Sketch.ShowWireframe;
         _canvas.SetZones(_board.Zones);
+        UpdateToggleButtons();
         RefreshSidePanel();
+    }
+
+    /// <summary>Called when the Board tab is opened: keyboard focus starts on the top-left zone.</summary>
+    public void ActivateBoard()
+    {
+        _canvas.ResetFocus();
+        FocusCanvas();
+    }
+
+    private void FocusCanvas() => _canvas.Focus();
+
+    private void ToggleWireframe()
+    {
+        _board.Sketch.ShowWireframe = !_board.Sketch.ShowWireframe;
+        _canvas.ShowWireframe = _board.Sketch.ShowWireframe;
+        UpdateToggleButtons();
+        MarkDirty();
+        FocusCanvas();
+    }
+
+    private void UpdateToggleButtons()
+    {
+        _wireframeButton.Accent = _board.Sketch.ShowWireframe;
+        _wireframeButton.Invalidate();
     }
 
     private void OpenBoardDialog()
@@ -398,6 +434,7 @@ internal sealed class BoardView : Panel
 
         FlushPendingSave();
         OpenBoardFile(dialog.FileName, announce: true);
+        ActivateBoard();
     }
 
     private void ChooseImage()
@@ -422,6 +459,7 @@ internal sealed class BoardView : Panel
         EnsureBoardPath();
         MarkDirty();
         _ = LoadImageAsync(dialog.FileName);
+        ActivateBoard();
     }
 
     private void EnsureBoardPath()
@@ -467,6 +505,7 @@ internal sealed class BoardView : Panel
         _editButton.Accent = edit;
         _sidePanel.Visible = edit;
         _editButton.Invalidate();
+        FocusCanvas();
         SetStatus(edit
             ? "Edit mode. Drag on the picture to draw a zone; click a zone to edit it."
             : "Run mode. Click a zone to run its script.");
