@@ -122,11 +122,11 @@ internal sealed class DevicesForm : Form
                 continue;
             }
 
-            var typeText = Convert.ToString(row.Cells["type"].Value) ?? "PTZOptics";
+            var typeText = CameraType.Canonical(Convert.ToString(row.Cells["type"].Value));
             cameras.Add(new CameraDevice
             {
                 Name = name,
-                Type = string.Equals(typeText, "Fomaku", StringComparison.OrdinalIgnoreCase) ? CameraType.Fomaku : CameraType.PTZOptics,
+                Type = typeText.Length == 0 ? CameraType.PTZOptics : typeText,
                 Ip = Convert.ToString(row.Cells["ip"].Value)?.Trim() ?? "",
                 Port = ParsePort(row.Cells["port"].Value, CameraDevice.DefaultHttpPort),
                 User = NullIfEmpty(Convert.ToString(row.Cells["user"].Value)),

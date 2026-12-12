@@ -436,7 +436,7 @@ internal sealed partial class StepEditForm
         Value = Math.Clamp(value, min, max)
     };
 
-    private IEnumerable<CameraType> SelectedCameraTypes()
+    private IEnumerable<string> SelectedCameraTypes()
     {
         if (_cameraChecks is null)
         {

@@ -490,6 +490,9 @@ public sealed class AppConfig
     {
         foreach (var camera in config.Cameras)
         {
+            camera.Type = string.IsNullOrWhiteSpace(camera.Type)
+                ? CameraType.PTZOptics
+                : CameraType.Canonical(camera.Type);
             if (camera.Port is < 1 or > 65535)
             {
                 camera.Port = CameraDevice.DefaultHttpPort;

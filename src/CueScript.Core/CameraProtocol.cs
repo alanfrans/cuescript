@@ -53,11 +53,25 @@ public sealed class CameraHttpRequest
     public double WaitAfterSeconds { get; init; }
 
     public string CameraName { get; init; } = string.Empty;
+
+    /// <summary>True when this command is a VISCA packet rather than an HTTP request.</summary>
+    public bool IsVisca { get; init; }
+
+    /// <summary>VISCA transport: udp-sony or tcp-raw.</summary>
+    public string? Transport { get; init; }
+
+    /// <summary>VISCA payload bytes. Sony UDP framing is applied separately.</summary>
+    public byte[]? Bytes { get; init; }
+
+    public string Ip { get; init; } = string.Empty;
+
+    /// <summary>Socket port for a VISCA command. HTTP commands carry the port in <see cref="Url"/>.</summary>
+    public int Port { get; init; }
 }
 
 /// <summary>
-/// Builds Fomaku (ajaxcom) and PTZOptics (HTTP-CGI) requests.
-/// Preset recall on the Fomaku matches the sample ajaxcom preset request.
+/// Builds camera commands from the camera's profile.
+/// Preset recall on the Fomaku profile matches the sample ajaxcom preset request.
 /// Other Fomaku szPtzCmd values come from the same ajaxcom API used by similar
 /// cameras (Avonic / CV612 command lists) and are untested on this Fomaku.
 /// </summary>
@@ -107,12 +121,16 @@ public static class CameraProtocol
     public static string PtzUrl(string ip, string query, int port = CameraDevice.DefaultHttpPort) =>
         "http://" + HttpAuthority(ip, port) + "/cgi-bin/ptzctrl.cgi?" + query;
 
-    public static IReadOnlyList<CameraHttpRequest> BuildRequests(ActionStep step, IReadOnlyList<CameraDevice> cameras)
+    public static IReadOnlyList<CameraHttpRequest> BuildRequests(
+        ActionStep step,
+        IReadOnlyList<CameraDevice> cameras,
+        CameraProfileCatalog? profiles = null)
     {
+        var catalog = profiles ?? CameraProfileCatalog.Active;
         var requests = new List<CameraHttpRequest>();
         foreach (var camera in ResolveCameras(step, cameras))
         {
-            requests.AddRange(BuildForCamera(step, camera));
+            requests.AddRange(CameraTemplateEngine.Build(step, camera, catalog.Require(camera.Type)));
         }
 
         return requests;
@@ -155,145 +173,6 @@ public static class CameraProtocol
 
         return resolved;
     }
-
-    private static IEnumerable<CameraHttpRequest> BuildForCamera(ActionStep step, CameraDevice camera)
-    {
-        if (camera.Type == CameraType.Fomaku)
-        {
-            return BuildFomaku(step, camera);
-        }
-
-        return BuildPtzOptics(step, camera);
-    }
-
-    private static List<CameraHttpRequest> BuildFomaku(ActionStep step, CameraDevice camera)
-    {
-        var list = new List<CameraHttpRequest>();
-        switch (step.CameraAction)
-        {
-            case CameraAction.PresetCall:
-                list.Add(Fomaku(camera, "preset_call", step.Preset));
-                break;
-            case CameraAction.PresetSet:
-                list.Add(Fomaku(camera, "preset_set", step.Preset));
-                break;
-            case CameraAction.PanTilt:
-                var start = FomakuDirectionStart(step.Direction);
-                var stop = FomakuDirectionStop(step.Direction);
-                list.Add(Fomaku(camera, start, Clamp(step.PanSpeed, FomakuSpeedMinimum, FomakuPanSpeedMaximum), step.Seconds));
-                if (step.Seconds > 0)
-                {
-                    list.Add(Fomaku(camera, stop, null));
-                }
-
-                break;
-            case CameraAction.ZoomIn:
-                list.Add(Fomaku(camera, "zoomadd_start", Clamp(step.ZoomSpeed, FomakuSpeedMinimum, FomakuZoomSpeedMaximum), step.Seconds));
-                if (step.Seconds > 0)
-                {
-                    list.Add(Fomaku(camera, "zoomadd_stop", 0));
-                }
-
-                break;
-            case CameraAction.ZoomOut:
-                list.Add(Fomaku(camera, "zoomdec_start", Clamp(step.ZoomSpeed, FomakuSpeedMinimum, FomakuZoomSpeedMaximum), step.Seconds));
-                if (step.Seconds > 0)
-                {
-                    list.Add(Fomaku(camera, "zoomdec_stop", 0));
-                }
-
-                break;
-            case CameraAction.Home:
-                list.Add(Fomaku(camera, "go_home", null));
-                break;
-            case CameraAction.Stop:
-                list.Add(Fomaku(camera, "left_stop", null));
-                list.Add(Fomaku(camera, "right_stop", null));
-                list.Add(Fomaku(camera, "up_stop", null));
-                list.Add(Fomaku(camera, "down_stop", null));
-                list.Add(Fomaku(camera, "zoomadd_stop", 0));
-                list.Add(Fomaku(camera, "zoomdec_stop", 0));
-                break;
-            case CameraAction.Absolute:
-                throw new InvalidOperationException("Absolute position is PTZOptics only.");
-        }
-
-        return list;
-    }
-
-    private static List<CameraHttpRequest> BuildPtzOptics(ActionStep step, CameraDevice camera)
-    {
-        var list = new List<CameraHttpRequest>();
-        var pan = Clamp(step.PanSpeed, PtzPanSpeedMinimum, PtzPanSpeedMaximum);
-        var tilt = Clamp(step.TiltSpeed, PtzTiltSpeedMinimum, PtzTiltSpeedMaximum);
-        var zoom = Clamp(step.ZoomSpeed, PtzZoomSpeedMinimum, PtzZoomSpeedMaximum);
-        switch (step.CameraAction)
-        {
-            case CameraAction.PresetCall:
-                list.Add(Ptz(camera, "ptzcmd&poscall&" + step.Preset));
-                break;
-            case CameraAction.PresetSet:
-                list.Add(Ptz(camera, "ptzcmd&posset&" + step.Preset));
-                break;
-            case CameraAction.PanTilt:
-                list.Add(Ptz(camera, "ptzcmd&" + PtzDirection(step.Direction) + "&" + pan + "&" + tilt, step.Seconds));
-                if (step.Seconds > 0)
-                {
-                    list.Add(Ptz(camera, "ptzcmd&ptzstop"));
-                }
-
-                break;
-            case CameraAction.ZoomIn:
-                list.Add(Ptz(camera, "ptzcmd&zoomin&" + zoom, step.Seconds));
-                if (step.Seconds > 0)
-                {
-                    list.Add(Ptz(camera, "ptzcmd&zoomstop"));
-                }
-
-                break;
-            case CameraAction.ZoomOut:
-                list.Add(Ptz(camera, "ptzcmd&zoomout&" + zoom, step.Seconds));
-                if (step.Seconds > 0)
-                {
-                    list.Add(Ptz(camera, "ptzcmd&zoomstop"));
-                }
-
-                break;
-            case CameraAction.Absolute:
-                list.Add(Ptz(camera,
-                    "ptzcmd&abs&" + pan + "&" + tilt + "&" + NormalizeHex(step.PanPositionHex) + "&" + NormalizeHex(step.TiltPositionHex)));
-                break;
-            case CameraAction.Home:
-                list.Add(Ptz(camera, "ptzcmd&home"));
-                break;
-            case CameraAction.Stop:
-                list.Add(Ptz(camera, "ptzcmd&ptzstop"));
-                list.Add(Ptz(camera, "ptzcmd&zoomstop"));
-                break;
-        }
-
-        return list;
-    }
-
-    private static CameraHttpRequest Fomaku(CameraDevice camera, string cmd, int? byValue, double wait = 0) => new()
-    {
-        Method = "POST",
-        Url = FomakuUrl(camera.Ip, cmd, byValue, camera.Port),
-        UseDigest = false,
-        CameraName = camera.Name,
-        WaitAfterSeconds = wait
-    };
-
-    private static CameraHttpRequest Ptz(CameraDevice camera, string query, double wait = 0) => new()
-    {
-        Method = "GET",
-        Url = PtzUrl(camera.Ip, query, camera.Port),
-        UseDigest = true,
-        User = camera.User,
-        Password = camera.Password,
-        CameraName = camera.Name,
-        WaitAfterSeconds = wait
-    };
 
     public static string FomakuDirectionStart(PanTiltDirection direction) => direction switch
     {
