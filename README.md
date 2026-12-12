@@ -100,7 +100,7 @@ Older config files that still use a single `obsAction` / `scriptPath` (and `altS
   - `obsRequestSeconds` (8) — how long to wait for OBS to connect or answer.
   - `obsReconnectInitialMilliseconds` (2000) and `obsReconnectMaxMilliseconds` (15000) — reconnect backoff.
   - `obsCloseSeconds` (1) — how long to wait when closing the OBS socket.
-  - `cameraHttpSeconds` (5) — camera HTTP timeout. Script Maker uses the same value.
+  - `cameraHttpSeconds` (5) — camera HTTP timeout, and how long a VISCA connection may take. Script Maker uses the same value.
   - `mixerConnectSeconds` (5) — mixer websocket connect timeout.
   - `mixerMuteGroupWaitMilliseconds` (400) — how long to wait for the mixer to report the mute-group mask.
   - `bulletinFetchSeconds` (20) — web-page download timeout.
@@ -109,8 +109,9 @@ Older config files that still use a single `obsAction` / `scriptPath` (and `altS
   - `recordingRemuxWatchSeconds` (120) — how long to watch for a remuxed mp4.
   - `recordingRemuxPollMilliseconds` (2000) — pause between remux checks.
   - `mcpHttpSeconds` (60) — timeout for the `--mcp-stdio` bridge when it calls the loopback server.
-- **cameras[].port** — HTTP port, default `80`. Port 80 is left off the URL (`http://192.168.1.100/...`).
-- **mixer.port** — websocket port, default `80`. Port 80 is left off (`ws://192.168.1.50`). Set in **Cameras and mixer…** with the camera HTTP port.
+- **cameras[].port** — HTTP or VISCA port. HTTP defaults to `80`, which is left off the URL (`http://192.0.2.10/...`). VISCA over IP defaults to `52381`. VISCA TCP defaults to `5678`.
+- **cameras[].address** — optional VISCA camera number, 1–7. Omitted means the profile default (1).
+- **mixer.port** — websocket port, default `80`. Port 80 is left off (`ws://192.0.2.50`). Set in **Cameras and mixer…** with the camera port.
 - **nameRecordings** and **recordingNameFormat** — when recording is renamed, the format can include `{date}`, `{time}`, `{item}`, `{option}`, and `{trigger}`. The default is `{date} {item}`.
 
 ### Settings
@@ -125,16 +126,55 @@ A preview lists each multi-action by its title. Check the ones to import, set a 
 
 ## Cameras and mixer
 
-The camera list starts empty. Add cameras in **Settings → Cameras and mixer…** (name, type `Fomako` or `PTZOptics`, IP, and a user/password only when the camera asks). The mixer IP is blank until you enter it. Logins are stored in `config.json` the same way as the OBS password. Samples leave them blank.
+The camera list starts empty. Add cameras in **Settings → Cameras and mixer…** (name, type, IP, port, optional VISCA address, and a user/password only when the camera asks). The type list is the camera profiles: built-in Fomaku and PTZOptics, built-in VISCA over IP and VISCA TCP, and any profile you add. The mixer IP is blank until you enter it. Logins are stored in `config.json` the same way as the OBS password. Samples leave them blank.
+
+The product name is Fomaku. A config that still says `Fomako` loads as Fomaku and sends the same commands.
 
 ```json
 "cameras": [
-  { "name": "Wide", "type": "Fomaku", "ip": "192.168.1.100", "port": 80, "user": "", "password": "" },
-  { "name": "Main", "type": "PTZOptics", "ip": "192.168.1.101", "port": 80, "user": "", "password": "" },
-  { "name": "Side", "type": "PTZOptics", "ip": "192.168.1.102", "port": 80, "user": "", "password": "" }
+  { "name": "Wide", "type": "Fomaku", "ip": "192.0.2.10", "port": 80 },
+  { "name": "Main", "type": "PTZOptics", "ip": "192.0.2.11", "port": 80, "user": "", "password": "" },
+  { "name": "Side", "type": "VISCA over IP", "ip": "192.0.2.12", "port": 52381, "address": 1 }
 ],
-"mixer": { "ip": "192.168.1.50", "port": 80 }
+"mixer": { "ip": "192.0.2.50", "port": 80 }
 ```
+
+Port 80 is left off an HTTP URL. VISCA over IP uses UDP port 52381 unless that row sets another port. VISCA TCP uses port 5678 unless the row sets another one (some Avonic cameras listen on 1259). Address is the VISCA camera number, from 1 to 7. Leave it blank to use the profile default, which is 1.
+
+### Camera profiles
+
+**Settings → Camera types…** lists every profile. Built-in profiles stay in the app. Saving one writes a JSON file that replaces that built-in; delete the file to restore it. Add, duplicate, and delete apply to your own profiles. Import and export use the same JSON. The test panel picks a camera from Cameras and mixer, an action on the profile, and sends it.
+
+User profiles are `*.json` files in a `camera-types` folder next to `config.json` (or next to where that file will be saved). A file whose profile name matches a built-in replaces that profile. Any other name adds a type. A file that does not parse is skipped, and the message is written to the log.
+
+A profile has a name, `protocol` (`http` or `visca`), a default port, `auth` (`none` or `digest`; digest is HTTP only), and a map of actions. A VISCA profile also sets `transport` to `udp-sony` or `tcp-raw`, and a camera address from 1 to 7. Each action is one or more command templates, plus an optional stop action used when the move has a duration.
+
+HTTP placeholders are `{ip}`, `{port}`, `{host}`, `{preset}`, `{panSpeed}`, `{tiltSpeed}`, `{zoomSpeed}`, `{user}`, `{password}`, `{panPosition}`, `{tiltPosition}`, and `{address}`. `{host}` is the IP, or `ip:port` when the port is not 80. VISCA templates are whitespace-separated bytes. Their placeholders are `{address}`, `{preset}`, `{panSpeed}`, `{tiltSpeed}`, `{zoomSpeed}`, `{zoomTele}`, and `{zoomWide}`. Speeds are clamped to the profile ranges. On a VISCA profile those ranges are pan 1–24, tilt 1–20, and zoom 0–7.
+
+```json
+{
+  "name": "Chapel",
+  "protocol": "http",
+  "defaultPort": 80,
+  "auth": "none",
+  "actions": {
+    "presetRecall": {
+      "commands": [
+        { "method": "GET", "template": "http://{host}/chapel?preset={preset}" }
+      ]
+    },
+    "home": {
+      "commands": [
+        { "method": "GET", "template": "http://{host}/chapel?cmd=home" }
+      ]
+    }
+  }
+}
+```
+
+Save that as `Chapel.json` in the camera-types folder, then set a camera's type to Chapel and its IP to an address such as `192.0.2.10`.
+
+**VISCA over IP** is Sony-style VISCA on UDP. Each packet starts with an 8-byte header: payload type `01 00`, the payload length, and a sequence number that starts at 1 for that camera. **VISCA TCP** sends the VISCA payload with no header. The address byte is `0x80` plus the camera address (1–7). The built-in actions are preset recall and set, pan and tilt (including diagonals) and stop, zoom in, zoom out, and stop, home, and stop. They do not include absolute position.
 
 ```json
 { "type": "Camera", "camera": "Wide", "cameraAction": "PresetCall", "preset": 1 }
@@ -142,9 +182,9 @@ The camera list starts empty. Add cameras in **Settings → Cameras and mixer…
 { "type": "Mixer", "mixerAction": "MuteChannel", "mixerChannel": 1 }
 ```
 
-A step list's **Add** menu has **Camera…** and **Mixer…**. A Camera step picks one or more cameras and an action: go to preset, save preset (asks to confirm), pan/tilt for a number of seconds then stop, zoom in/out for a number of seconds then stop, absolute position (PTZOptics), home, or stop. **Test now** sends the step right away. A failed camera or mixer step is logged and the sequence continues.
+A step list's **Add** menu has **Camera…** and **Mixer…**. A Camera step picks one or more cameras and an action: go to preset, save preset (asks to confirm), pan/tilt for a number of seconds then stop, zoom in/out for a number of seconds then stop, absolute position when that profile defines it (PTZOptics does; Fomaku and the built-in VISCA profiles do not), home, or stop. The speed boxes follow the selected profiles. **Test now** sends the step right away. A failed camera or mixer step is logged and the sequence continues.
 
-**Script Maker…** (in Settings) builds the same camera and mixer steps and delays, shows a preview, and saves a standalone `.bat` (curl) or `.ps1`. Mixer actions are PowerShell only. Logins are included only if **Include login in script** is ticked.
+**Script Maker…** (in Settings) builds the same camera and mixer steps and delays, shows a preview, and saves a standalone `.bat` (curl) or `.ps1`. HTTP profiles can use either format. VISCA exports as `.ps1` only: the script uses `System.Net.Sockets` to send the same bytes the app sends. Mixer actions are PowerShell only. Logins are included only if **Include login in script** is ticked. A VISCA script does not include a login.
 
 Command confidence:
 

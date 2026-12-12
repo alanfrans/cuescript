@@ -11,12 +11,46 @@ internal static class CameraClient
         IReadOnlyList<CameraDevice> cameras,
         Action<string> log,
         CancellationToken cancellationToken,
+        TimeSpan? httpTimeout = null,
+        CameraProfileCatalog? profiles = null)
+    {
+        var requests = CameraProtocol.BuildRequests(step, cameras, profiles);
+        await SendAll(requests, log, cancellationToken, httpTimeout).ConfigureAwait(false);
+    }
+
+    public static async Task ExecuteProfileActionAsync(
+        string actionKey,
+        ActionStep step,
+        CameraDevice camera,
+        CameraProfile profile,
+        Action<string> log,
+        CancellationToken cancellationToken,
         TimeSpan? httpTimeout = null)
     {
-        var requests = CameraProtocol.BuildRequests(step, cameras);
+        var requests = CameraTemplateEngine.BuildNamed(actionKey, step, camera, profile);
+        await SendAll(requests, log, cancellationToken, httpTimeout).ConfigureAwait(false);
+    }
+
+    private static async Task SendAll(
+        IReadOnlyList<CameraHttpRequest> requests,
+        Action<string> log,
+        CancellationToken cancellationToken,
+        TimeSpan? httpTimeout)
+    {
         foreach (var request in requests)
         {
-            await SendAsync(request, log, cancellationToken, httpTimeout).ConfigureAwait(false);
+            if (request.IsVisca)
+            {
+                var timeout = httpTimeout is { } limit && limit > TimeSpan.Zero
+                    ? limit
+                    : TimeSpan.FromSeconds(TimeoutSettings.DefaultCameraHttpSeconds);
+                log("Camera " + request.CameraName + ": VISCA " + request.Transport + " " + request.Ip + ":" + request.Port);
+                await ViscaClient.SendAsync(request, timeout, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await SendAsync(request, log, cancellationToken, httpTimeout).ConfigureAwait(false);
+            }
             if (request.WaitAfterSeconds > 0)
             {
                 await Task.Delay(TimeSpan.FromSeconds(request.WaitAfterSeconds), cancellationToken).ConfigureAwait(false);

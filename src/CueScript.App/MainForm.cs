@@ -57,6 +57,8 @@ internal sealed partial class MainForm : Form
     {
         _applicationDirectory = AppContext.BaseDirectory;
         _config = AppConfig.LoadOrDefault(_applicationDirectory);
+        CameraProfileCatalog.Active = CameraProfileCatalog.Load(
+            CameraProfileCatalog.FolderFor(_config.LoadedFromPath, _applicationDirectory));
         Theme.Current = _config.IsLightTheme ? Theme.Light : Theme.Dark;
 
         Text = "CueScript";
@@ -349,6 +351,17 @@ internal sealed partial class MainForm : Form
         ApplyConnectionLimits();
         SetAutoAdvanceChecked(_config.AutoAdvanceByTime);
         Log($"Config loaded from {_config.LoadedFromPath ?? "built-in defaults"}.");
+        ReloadCameraProfiles();
+    }
+
+    private void ReloadCameraProfiles()
+    {
+        var folder = CameraProfileCatalog.FolderFor(_config.LoadedFromPath, _applicationDirectory);
+        CameraProfileCatalog.Active = CameraProfileCatalog.Load(folder);
+        foreach (var error in CameraProfileCatalog.Active.LoadErrors)
+        {
+            Log("Camera profile: " + error);
+        }
     }
 
     private void SaveConfig() => TrySaveConfig(showDialog: true);
@@ -590,6 +603,7 @@ internal sealed partial class MainForm : Form
         _obs.Configure(_config.Obs);
         ApplyConnectionLimits();
         SaveConfig();
+        ReloadCameraProfiles();
         RefreshLineList();
         RefreshBoardScripts();
         _boardView.Reconfigure();

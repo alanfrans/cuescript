@@ -77,7 +77,7 @@ internal sealed class ScriptMakerForm : Form
         options.Controls.Add(_includeLogin);
         options.Controls.Add(new Label
         {
-            Text = "Off by default. Mixer scripts use PowerShell. Mixer control is untested on a real Ui16.",
+            Text = "Off by default. Mixer scripts and VISCA cameras use PowerShell. Mixer control is untested on a real Ui16.",
             AutoSize = true,
             ForeColor = Color.FromArgb(80, 80, 80),
             Margin = new Padding(12, 6, 0, 0)
