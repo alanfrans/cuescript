@@ -36,6 +36,7 @@ internal sealed partial class MainForm : Form
     private readonly Panel _servicePage;
     private readonly Panel _logPage;
     private readonly BulletinView _bulletinView;
+    private readonly BoardView _boardView;
     private RecordingRenamer? _renamer;
     private readonly HashSet<ServiceLine> _running = new();
     private readonly System.Windows.Forms.Timer _animTimer;
@@ -247,6 +248,18 @@ internal sealed partial class MainForm : Form
 
         _bulletinView = new BulletinView { Visible = false };
 
+        _boardView = new BoardView(() => _config.Board, DefaultBoardPath) { Visible = false };
+        _boardView.ZoneRunRequested += (_, zone) =>
+        {
+            var result = StartBoardZone(zone);
+            _boardView.SetStatus(result.Message);
+            if (!result.Ok)
+            {
+                Log(result.Message);
+            }
+        };
+        _boardView.BoardPathChanged += (_, path) => OnBoardPathChanged(path);
+
         _nav = new NavRail();
         _nav.PageChosen += (_, page) => ShowPage(page);
 
@@ -256,6 +269,7 @@ internal sealed partial class MainForm : Form
         content.Controls.Add(_servicePage);
         content.Controls.Add(_logPage);
         content.Controls.Add(_bulletinView);
+        content.Controls.Add(_boardView);
         content.Controls.Add(_nav);
 
         Controls.Add(content);
@@ -286,11 +300,14 @@ internal sealed partial class MainForm : Form
                 LoadStartupCues();
             }
 
+            RefreshBoardScripts();
+            LoadStartupBoard();
             RestartMcpHost();
         };
 
         FormClosing += (_, _) =>
         {
+            _boardView.FlushPendingSave();
             if (!DemoMode)
             {
                 SaveWindowPlacement();
@@ -574,6 +591,8 @@ internal sealed partial class MainForm : Form
         ApplyConnectionLimits();
         SaveConfig();
         RefreshLineList();
+        RefreshBoardScripts();
+        _boardView.Reconfigure();
         RestartMcpHost();
     }
 
@@ -617,7 +636,15 @@ internal sealed partial class MainForm : Form
         UpdateCurrentStatus();
     }
 
-    private void MainFormOnKeyDown(object? sender, KeyEventArgs e) => HandleListKeys(e);
+    private void MainFormOnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_page == NavPage.Board)
+        {
+            return;
+        }
+
+        HandleListKeys(e);
+    }
 
     private void LineListOnKeyDown(object? sender, KeyEventArgs e) => HandleListKeys(e);
 
@@ -1059,16 +1086,16 @@ internal sealed partial class MainForm : Form
 
     private void SetStatus(string text) => _statusLabel.Text = text;
 
+    private void LogFromRun(string message)
+    {
+        if (IsHandleCreated && !IsDisposed)
+        {
+            BeginInvoke(() => Log(message));
+        }
+    }
+
     private async Task RunCommittedAsync(ServiceLine line, LineOption option)
     {
-        void LogSafe(string message)
-        {
-            if (IsHandleCreated && !IsDisposed)
-            {
-                BeginInvoke(() => Log(message));
-            }
-        }
-
         // Each committed run has its own leave token. The session signals it when
         // the highlight settles on a different line. Main/Alt on this line does not,
         // and selecting this line again does not clear it. Dispose with the run.
@@ -1096,18 +1123,7 @@ internal sealed partial class MainForm : Form
                 return;
             }
 
-            var configDir = Path.GetDirectoryName(_config.LoadedFromPath) ?? _applicationDirectory;
-            var executor = new AppActionStepExecutor(_obs, _runner, _applicationDirectory, configDir, LogSafe, () => _config);
-            var runner = new ActionSequenceRunner(executor);
-            // Let a running sequence finish even if the operator moves to another
-            // line or option, matching Stream Deck multi-actions. A Delay step with
-            // EndEarlyOnLeave is the exception: leave ends that wait and the rest
-            // of this sequence runs immediately.
-            await runner.RunAsync(steps, line, option, LogSafe, leaveToken: leave.Token);
-        }
-        catch (Exception ex)
-        {
-            LogSafe("Action failed: " + ex.Message);
+            await ExecuteStepsAsync(steps, line, option, leave.Token);
         }
         finally
         {
@@ -1120,6 +1136,24 @@ internal sealed partial class MainForm : Form
             {
                 BeginInvoke(() => _lineList.Invalidate());
             }
+        }
+    }
+
+    private async Task ExecuteStepsAsync(IReadOnlyList<ActionStep> steps, ServiceLine line, LineOption option, CancellationToken leaveToken)
+    {
+        try
+        {
+            var executor = new AppActionStepExecutor(_obs, _runner, _applicationDirectory, ConfigDirectory(), LogFromRun, () => _config);
+            var runner = new ActionSequenceRunner(executor);
+            // Let a running sequence finish even if the operator moves to another
+            // line or option, matching Stream Deck multi-actions. A Delay step with
+            // EndEarlyOnLeave is the exception: leave ends that wait and the rest
+            // of this sequence runs immediately.
+            await runner.RunAsync(steps, line, option, LogFromRun, leaveToken: leaveToken);
+        }
+        catch (Exception ex)
+        {
+            LogFromRun("Action failed: " + ex.Message);
         }
     }
 

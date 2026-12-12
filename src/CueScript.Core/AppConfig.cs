@@ -214,6 +214,10 @@ public sealed class AppConfig
     [JsonPropertyName("cueListPath")]
     public string? CueListPath { get; set; }
 
+    /// <summary>Image board JSON the Board screen opens at startup. Set when a board is opened or created.</summary>
+    [JsonPropertyName("imageBoardPath")]
+    public string? ImageBoardPath { get; set; }
+
     [JsonPropertyName("obs")]
     public ObsConnectionOptions Obs { get; set; } = new();
 
@@ -237,6 +241,10 @@ public sealed class AppConfig
     /// <summary>Timeouts and retry intervals. Omitted keys keep the built-in defaults.</summary>
     [JsonPropertyName("timeouts")]
     public TimeoutSettings Timeouts { get; set; } = new();
+
+    /// <summary>Image board tunables. Omitted keys keep the built-in defaults.</summary>
+    [JsonPropertyName("board")]
+    public BoardSettings Board { get; set; } = new();
 
     /// <summary>"dark" (default) or "light".</summary>
     [JsonPropertyName("theme")]
@@ -372,6 +380,9 @@ public sealed class AppConfig
         config.McpToken = string.IsNullOrWhiteSpace(config.McpToken) ? null : config.McpToken.Trim();
         config.Timeouts ??= new TimeoutSettings();
         config.Timeouts.Normalize();
+        config.Board ??= new BoardSettings();
+        config.Board.Normalize();
+        config.ImageBoardPath = string.IsNullOrWhiteSpace(config.ImageBoardPath) ? null : config.ImageBoardPath.Trim();
         NormalizeDevicePorts(config);
 
         return config;

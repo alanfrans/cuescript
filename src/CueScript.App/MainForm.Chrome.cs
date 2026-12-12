@@ -103,6 +103,7 @@ internal sealed partial class MainForm
         _servicePage.Visible = page == NavPage.Service;
         _logPage.Visible = page == NavPage.Log;
         _bulletinView.Visible = page == NavPage.WebPage;
+        _boardView.Visible = page == NavPage.Board;
         if (page == NavPage.WebPage)
         {
             _bulletinView.SetUrl(_config.EffectiveWebPageUrl);
@@ -112,6 +113,12 @@ internal sealed partial class MainForm
         else if (page == NavPage.Log)
         {
             _logPage.BringToFront();
+        }
+        else if (page == NavPage.Board)
+        {
+            RefreshBoardScripts();
+            _boardView.BringToFront();
+            _boardView.ActivateBoard();
         }
         else
         {
@@ -125,6 +132,7 @@ internal sealed partial class MainForm
         var theme = Theme.Current;
         BackColor = theme.Background;
         _servicePage.BackColor = theme.Background;
+        _boardView.ApplyTheme();
         _logPage.BackColor = theme.Background;
         _lineList.BackColor = theme.Background;
         _logBox.BackColor = theme.Surface;
