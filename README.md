@@ -199,6 +199,8 @@ The left rail's **Board** tab is a clickable picture. Pick a PNG, JPG, or BMP wi
 
 - **Edit zones** turns on edit mode. Drag on the picture to draw a zone. Drag inside a zone to move it, or drag a corner or edge handle to resize it. The side panel renames the zone and picks its script: Begin, End, or any trigger word from Settings. **Delete** (or the Delete key) removes the selected zone. **Done editing** returns to run mode.
 - **Run mode** (the default). Click a zone to run its script through the same runner the cue list uses, Main steps only. Labels show each zone's name, and the zone highlights on hover and while pressed.
+- **Wireframe** (toolbar button or the **W** key) draws an outline and a label for every zone over the sketch, so you can see what is clickable. It is saved in the board file as `showWireframe`. With it off, run mode looks as before.
+- **Keyboard** works in run mode once the Board tab has focus. Focus starts on the top-left zone. The arrow keys move a focus ring to the nearest zone in that direction, judged by zone centers, and stay put when there is none. **Enter** or **Space** runs the focused zone, the same as a click. The focus ring shows with wireframe on or off. Arrow keys do nothing in edit mode, and they don't reach the board while a text box in the side panel has focus.
 - Zones are stored as fractions of the picture (0 to 1), so they stay on the same part of the picture when the window is resized.
 - Edits autosave to `image-board.json` next to `config.json`. The board file path is saved in config as `imageBoardPath`. **Open board…** loads a different board file. A relative `imagePath` is resolved against the board file's folder. If the picture is missing, the tab shows a blank frame and zones can still be edited.
 
@@ -208,14 +210,14 @@ Board file format:
 {
   "version": 1,
   "imagePath": "C:\\pictures\\room.jpg",
-  "sketch": { "darkness": 50, "showOriginal": false },
+  "sketch": { "darkness": 50, "showOriginal": false, "showWireframe": false },
   "zones": [
     { "name": "Welcome", "scriptWord": "Welcome", "rect": { "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.2 } }
   ]
 }
 ```
 
-Tunables live in the `board` section of `config.json`: `sketchMaxDimension` (longest side of the working copy, default 1600), `sketchBlurRadius` (default 6), `defaultDarkness` (default 50), `maxInkGain` (default 3), `minZoneSize` (smallest zone as a fraction of the picture, default 0.02), `handlePixels` (side of the resize handles, default 8), `placeholderWidth` and `placeholderHeight` (blank frame shape, default 16 by 9), and `saveDelayMilliseconds` (autosave delay, default 500). Changes to the sketch size or blur apply the next time a picture loads. Images are read without applying EXIF rotation.
+Tunables live in the `board` section of `config.json`: `sketchMaxDimension` (longest side of the working copy, default 1600), `sketchBlurRadius` (default 6), `defaultDarkness` (default 50), `maxInkGain` (default 3), `minZoneSize` (smallest zone as a fraction of the picture, default 0.02), `handlePixels` (side of the resize handles, default 8), `placeholderWidth` and `placeholderHeight` (blank frame shape, default 16 by 9), and `saveDelayMilliseconds` (autosave delay, default 500). Wireframe and focus styling: `wireframeColor` (`#1E2A3A`), `wireframeAlpha` (220, 0 to 255), `wireframeThickness` (1.5 pixels), `wireframeDashed` (false), `focusColor` (`#F5A623`), `focusThickness` (3 pixels), and `navigationCrossWeight` (2). The cross weight sets how much sideways offset counts against a zone when arrow keys pick the next one. Higher values prefer zones straight ahead, and 0 picks by plain distance. Changes to the sketch size or blur apply the next time a picture loads. Images are read without applying EXIF rotation.
 
 ## Look and feel
 

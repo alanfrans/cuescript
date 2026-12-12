@@ -11,6 +11,8 @@ All notable changes to CueScript are recorded here. Newest changes go at the top
 - Zones are stored as 0 to 1 fractions of the picture and scale with the window.
 - Board file `image-board.json` (System.Text.Json, autosaved next to `config.json`), with the path saved as `imageBoardPath`. The new `board` config section holds the tunables. A missing picture shows a blank frame.
 - MCP tools `list_board_zones` and `press_board_zone`.
+- Wireframe mode on the image board (toolbar button or **W**): outlines and labels for every zone over the sketch. The state is saved as `showWireframe` in the board file. Outline and focus styling live in the `board` config section (`wireframeColor`, `wireframeAlpha`, `wireframeThickness`, `wireframeDashed`, `focusColor`, `focusThickness`).
+- Keyboard navigation in run mode on the image board: arrow keys move a focus ring to the nearest zone in that direction (`BoardNavigation` in `CueScript.Core`, tuned by `navigationCrossWeight`). Enter or Space runs the focused zone through the same path as a click. Focus starts on the top-left zone.
 
 ### Changed
 
