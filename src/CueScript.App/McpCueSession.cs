@@ -22,6 +22,10 @@ internal sealed class McpCueSession : ICueListSession
 
     public CueFlagResult SetAutoAdvance(bool enabled) => OnUi(() => _form.SetAutoAdvanceForMcp(enabled));
 
+    public BoardZonesResult ListBoardZones() => OnUi(_form.ListBoardZonesForMcp);
+
+    public BoardPressResult PressBoardZone(string name) => OnUi(() => _form.PressBoardZoneForMcp(name));
+
     private T OnUi<T>(Func<T> action)
     {
         if (_form.IsDisposed)

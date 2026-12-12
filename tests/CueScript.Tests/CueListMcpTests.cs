@@ -157,6 +157,43 @@ public class CueListMcpTests
         return JsonNode.Parse(result.Json!)!.AsObject();
     }
 
+    [Fact]
+    public async Task List_board_zones_returns_names_scripts_and_normalized_rects()
+    {
+        var response = await Call("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_board_zones","arguments":{}}}""");
+        Assert.Equal("board:list", Assert.Single(_session.Calls));
+        Assert.Null(response["result"]!["isError"]);
+        var zones = response["result"]!["structuredContent"]!["zones"]!.AsArray();
+        Assert.Equal(2, zones.Count);
+        Assert.Equal("Welcome", zones[0]!["name"]!.GetValue<string>());
+        Assert.Equal("Welcome", zones[0]!["scriptWord"]!.GetValue<string>());
+        Assert.Null(zones[1]!["scriptWord"]);
+        Assert.Equal(0.3, zones[0]!["rect"]!["width"]!.GetValue<double>(), precision: 6);
+        Assert.Contains("Welcome (script: Welcome)", response["result"]!["content"]![0]!["text"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Press_board_zone_needs_a_name_and_reports_unknown_zones_as_errors()
+    {
+        var missing = await Call("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"press_board_zone","arguments":{}}}""");
+        Assert.True(missing["result"]!["isError"]!.GetValue<bool>());
+        Assert.Empty(_session.Calls);
+
+        var unknown = await Call("""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"press_board_zone","arguments":{"name":"Nope"}}}""");
+        Assert.True(unknown["result"]!["isError"]!.GetValue<bool>());
+        Assert.Equal("board:press:Nope", Assert.Single(_session.Calls));
+    }
+
+    [Fact]
+    public async Task Press_board_zone_starts_the_named_zone_and_ignores_case()
+    {
+        var response = await Call("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"press_board_zone","arguments":{"name":"welcome"}}}""");
+        Assert.Equal("board:press:welcome", Assert.Single(_session.Calls));
+        Assert.Null(response["result"]!["isError"]);
+        Assert.True(response["result"]!["structuredContent"]!["started"]!.GetValue<bool>());
+        Assert.Equal("Welcome", response["result"]!["structuredContent"]!["zone"]!.GetValue<string>());
+    }
+
     private sealed class FakeCueSession : ICueListSession
     {
         public List<string> Calls { get; } = new();
@@ -226,6 +263,28 @@ public class CueListMcpTests
         {
             Calls.Add("auto:" + enabled);
             return new CueFlagResult { Ok = true, Enabled = enabled, Message = enabled ? "on" : "off" };
+        }
+
+        public BoardZonesResult ListBoardZones()
+        {
+            Calls.Add("board:list");
+            return new BoardZonesResult
+            {
+                ImagePath = "C:/show/board.png",
+                Zones =
+                [
+                    new BoardZoneView { Name = "Welcome", ScriptWord = "Welcome", Rect = new BoardRect(0.1, 0.2, 0.3, 0.1) },
+                    new BoardZoneView { Name = "Silent", ScriptWord = null, Rect = new BoardRect(0.5, 0.5, 0.2, 0.2) }
+                ]
+            };
+        }
+
+        public BoardPressResult PressBoardZone(string name)
+        {
+            Calls.Add("board:press:" + name);
+            return name.Equals("Welcome", StringComparison.OrdinalIgnoreCase)
+                ? BoardPressResult.Started("Welcome", "Welcome")
+                : BoardPressResult.Fail("No zone named " + name + ".", zoneName: null);
         }
     }
 }

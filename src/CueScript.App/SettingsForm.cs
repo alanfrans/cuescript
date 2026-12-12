@@ -805,6 +805,8 @@ internal sealed partial class SettingsForm : Form
             BulletinPageUrl = null,
             AutoAdvanceByTime = _autoAdvanceBox.Checked,
             CueListPath = _original.CueListPath,
+            ImageBoardPath = _original.ImageBoardPath,
+            Board = _original.Board,
             DelaySeconds = (int)_delayBox.Value,
             Obs = ReadObsOptions(),
             Triggers = triggers,

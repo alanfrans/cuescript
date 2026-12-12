@@ -22,6 +22,10 @@ public interface ICueListSession
     CueLoadResult Load(string? path, string? content);
 
     CueFlagResult SetAutoAdvance(bool enabled);
+
+    BoardZonesResult ListBoardZones();
+
+    BoardPressResult PressBoardZone(string name);
 }
 
 public sealed class CueSessionSnapshot
@@ -147,6 +151,51 @@ public sealed class CueFlagResult
     public string Message { get; init; } = "";
 }
 
+public sealed class BoardZonesResult
+{
+    public string? ImagePath { get; init; }
+
+    public IReadOnlyList<BoardZoneView> Zones { get; init; } = Array.Empty<BoardZoneView>();
+}
+
+public sealed class BoardZoneView
+{
+    public string Name { get; init; } = "";
+
+    public string? ScriptWord { get; init; }
+
+    /// <summary>Position and size in 0..1, relative to the image.</summary>
+    public BoardRect Rect { get; init; }
+}
+
+public sealed class BoardPressResult
+{
+    /// <summary>True when the zone's script was started.</summary>
+    public bool Ok { get; init; }
+
+    public string Message { get; init; } = "";
+
+    public string? ZoneName { get; init; }
+
+    public string? ScriptWord { get; init; }
+
+    public static BoardPressResult Started(string zoneName, string scriptWord) => new()
+    {
+        Ok = true,
+        Message = "Running " + scriptWord + " for zone " + zoneName + ".",
+        ZoneName = zoneName,
+        ScriptWord = scriptWord
+    };
+
+    public static BoardPressResult Fail(string message, string? zoneName = null, string? scriptWord = null) => new()
+    {
+        Ok = false,
+        Message = message,
+        ZoneName = zoneName,
+        ScriptWord = scriptWord
+    };
+}
+
 /// <summary>
 /// Cue-list tools and the cuescript://cuelist resource. Replace this file when copying
 /// the MCP protocol classes into another app.
@@ -156,7 +205,7 @@ public static class CueScriptMcpTools
     public const string CueListUri = "cuescript://cuelist";
 
     public const string Instructions =
-        "CueScript is showing a live cue list. next_item, previous_item, and go_to_item highlight a row the same way the arrow keys do and do not run steps immediately. Steps run after the highlight delay, or immediately when you call run_current_steps (the same as Enter). Moving the highlight with those tools, or with load_cue_list, ends a Delay that has endEarlyOnLeave set, and the steps after it run immediately. Auto-advance by time does the same when it moves the highlight. The cue list resource is cuescript://cuelist. Passwords and the MCP token are not available.";
+        "CueScript is showing a live cue list. next_item, previous_item, and go_to_item highlight a row the same way the arrow keys do and do not run steps immediately. Steps run after the highlight delay, or immediately when you call run_current_steps (the same as Enter). Moving the highlight with those tools, or with load_cue_list, ends a Delay that has endEarlyOnLeave set, and the steps after it run immediately. Auto-advance by time does the same when it moves the highlight. The cue list resource is cuescript://cuelist. Passwords and the MCP token are not available. The image board is separate from the cue list: list_board_zones lists its zones by name, and press_board_zone runs one zone's script now, the same as clicking it in run mode.";
 
     public static readonly string[] ToolNames =
     [
@@ -168,10 +217,23 @@ public static class CueScriptMcpTools
         "go_to_item",
         "run_current_steps",
         "load_cue_list",
-        "set_auto_advance"
+        "set_auto_advance",
+        "list_board_zones",
+        "press_board_zone"
     ];
 
     private const string EmptySchema = """{"type":"object","properties":{},"additionalProperties":false}""";
+
+    private const string PressSchema = """
+        {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string", "description": "Zone name from list_board_zones. Matching ignores case." }
+          },
+          "required": ["name"],
+          "additionalProperties": false
+        }
+        """;
 
     private const string GoToSchema = """
         {
@@ -255,8 +317,75 @@ public static class CueScriptMcpTools
             "Turn auto-advance by time on or off. When on, the latest cue whose clock time has arrived is highlighted. Moving away stays until the next cue's time. When that move happens, a Delay with endEarlyOnLeave ends and the steps after it run immediately. Duration does not advance the list.",
             AutoSchema,
             (args, _) => Task.FromResult(SetAutoAdvance(session, args)));
+        registry.Register(
+            "list_board_zones",
+            "List the zones on the image board: name, the script each zone runs (a trigger word, Begin, or End), and its position as a 0 to 1 rectangle relative to the image. Does not run anything.",
+            EmptySchema,
+            (_, _) => Task.FromResult(ListBoardZones(session)));
+        registry.Register(
+            "press_board_zone",
+            "Run the script assigned to one image board zone now, the same as clicking the zone in run mode. Pass the zone's name. Does not move the cue list highlight.",
+            PressSchema,
+            (args, _) => Task.FromResult(PressBoardZone(session, args)));
         return registry;
     }
+
+    private static McpToolResult ListBoardZones(ICueListSession session)
+    {
+        var board = session.ListBoardZones();
+        var text = new StringBuilder();
+        text.Append(board.Zones.Count).Append(board.Zones.Count == 1 ? " zone" : " zones").Append(" on the image board.");
+        var zones = new JsonArray();
+        foreach (var zone in board.Zones)
+        {
+            text.Append("\n- ").Append(zone.Name)
+                .Append(" (script: ").Append(zone.ScriptWord ?? "none").Append(')')
+                .Append(" at ").Append(FormatRect(zone.Rect)).Append('.');
+            zones.Add(new JsonObject
+            {
+                ["name"] = zone.Name,
+                ["scriptWord"] = zone.ScriptWord,
+                ["rect"] = new JsonObject
+                {
+                    ["x"] = zone.Rect.X,
+                    ["y"] = zone.Rect.Y,
+                    ["width"] = zone.Rect.Width,
+                    ["height"] = zone.Rect.Height
+                }
+            });
+        }
+
+        return McpToolResult.Success(text.ToString(), new JsonObject
+        {
+            ["imagePath"] = board.ImagePath,
+            ["zones"] = zones
+        });
+    }
+
+    private static McpToolResult PressBoardZone(ICueListSession session, JsonElement args)
+    {
+        if (args.ValueKind != JsonValueKind.Object ||
+            !args.TryGetProperty("name", out var nameElement) ||
+            nameElement.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(nameElement.GetString()))
+        {
+            return McpToolResult.Failure("Pass name, the zone name from list_board_zones.");
+        }
+
+        var result = session.PressBoardZone(nameElement.GetString()!);
+        var structured = new JsonObject
+        {
+            ["started"] = result.Ok,
+            ["zone"] = result.ZoneName,
+            ["scriptWord"] = result.ScriptWord
+        };
+        return result.Ok
+            ? McpToolResult.Success(result.Message, structured)
+            : McpToolResult.Failure(result.Message, structured);
+    }
+
+    private static string FormatRect(BoardRect rect) =>
+        FormattableString.Invariant($"x {rect.X:0.000}, y {rect.Y:0.000}, width {rect.Width:0.000}, height {rect.Height:0.000}");
 
     private static McpToolResult GetStatus(ICueListSession session)
     {
