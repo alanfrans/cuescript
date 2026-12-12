@@ -60,7 +60,7 @@ public sealed class CameraHttpRequest
     /// <summary>VISCA transport: udp-sony or tcp-raw.</summary>
     public string? Transport { get; init; }
 
-    /// <summary>VISCA payload bytes. Sony UDP framing is applied separately.</summary>
+    /// <summary>On-wire VISCA bytes. UDP includes the 8-byte Sony header. TCP is the raw payload.</summary>
     public byte[]? Bytes { get; init; }
 
     public string Ip { get; init; } = string.Empty;

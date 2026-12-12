@@ -57,7 +57,8 @@ public static class CameraTemplateEngine
         }
 
         var list = new List<CameraHttpRequest>();
-        Append(list, action, step, camera, profile, applyWait: true);
+        var sequence = 1u;
+        Append(list, action, step, camera, profile, applyWait: true, ref sequence);
         if (step.Seconds > 0 && !string.IsNullOrEmpty(action.Stop))
         {
             if (!profile.TryGetAction(action.Stop, out var stop))
@@ -66,7 +67,7 @@ public static class CameraTemplateEngine
                     + "\" stops with \"" + action.Stop + "\", which is not defined.");
             }
 
-            Append(list, stop, step, camera, profile, applyWait: false);
+            Append(list, stop, step, camera, profile, applyWait: false, ref sequence);
         }
 
         return list;
@@ -144,7 +145,8 @@ public static class CameraTemplateEngine
         ActionStep step,
         CameraDevice camera,
         CameraProfile profile,
-        bool applyWait)
+        bool applyWait,
+        ref uint sequence)
     {
         var port = camera.Port is >= 1 and <= 65535 ? camera.Port : profile.DefaultPort;
         var values = Values(step, camera, profile, port);
@@ -156,11 +158,17 @@ public static class CameraTemplateEngine
             if (profile.IsVisca)
             {
                 var payload = ParseViscaPayload(expanded);
+                var onWire = ViscaFraming.OnWire(profile.Transport, payload, sequence);
+                if (string.Equals(profile.Transport, "udp-sony", StringComparison.Ordinal))
+                {
+                    sequence++;
+                }
+
                 list.Add(new CameraHttpRequest
                 {
                     IsVisca = true,
                     Transport = profile.Transport,
-                    Bytes = payload,
+                    Bytes = onWire,
                     Ip = camera.Ip.Trim(),
                     Port = port,
                     CameraName = camera.Name,

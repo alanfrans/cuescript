@@ -16,7 +16,18 @@ internal static class CameraClient
         var requests = CameraProtocol.BuildRequests(step, cameras);
         foreach (var request in requests)
         {
-            await SendAsync(request, log, cancellationToken, httpTimeout).ConfigureAwait(false);
+            if (request.IsVisca)
+            {
+                var timeout = httpTimeout is { } limit && limit > TimeSpan.Zero
+                    ? limit
+                    : TimeSpan.FromSeconds(TimeoutSettings.DefaultCameraHttpSeconds);
+                log("Camera " + request.CameraName + ": VISCA " + request.Transport + " " + request.Ip + ":" + request.Port);
+                await ViscaClient.SendAsync(request, timeout, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await SendAsync(request, log, cancellationToken, httpTimeout).ConfigureAwait(false);
+            }
             if (request.WaitAfterSeconds > 0)
             {
                 await Task.Delay(TimeSpan.FromSeconds(request.WaitAfterSeconds), cancellationToken).ConfigureAwait(false);
