@@ -155,6 +155,7 @@ internal sealed partial class MainForm
         _titleBar.Invalidate();
         _nav.Invalidate();
         _lineList.Invalidate();
+        _recordingBanner?.ApplyTheme();
         if (IsHandleCreated)
         {
             WindowChrome.ApplyDwmTheme(Handle, theme.IsDark);

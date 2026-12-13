@@ -43,7 +43,8 @@ public sealed class ActionSequenceRunner
         LineOption option,
         Action<string> log,
         CancellationToken cancellationToken = default,
-        CancellationToken leaveToken = default)
+        CancellationToken leaveToken = default,
+        Action<ActionStep, IReadOnlyList<ActionStep>>? afterStep = null)
     {
         ArgumentNullException.ThrowIfNull(steps);
         ArgumentNullException.ThrowIfNull(line);
@@ -94,6 +95,8 @@ public sealed class ActionSequenceRunner
                         await _executor.RunMixerAsync(step, cancellationToken).ConfigureAwait(false);
                         break;
                 }
+
+                afterStep?.Invoke(step, runnable.GetRange(i + 1, runnable.Count - i - 1));
             }
             catch (OperationCanceledException)
             {

@@ -38,6 +38,7 @@ internal sealed partial class MainForm : Form
     private readonly BulletinView _bulletinView;
     private readonly BoardView _boardView;
     private RecordingRenamer? _renamer;
+    private RecordingWarningBanner _recordingBanner = null!;
     private readonly HashSet<ServiceLine> _running = new();
     private readonly System.Windows.Forms.Timer _animTimer;
     private NavPage _page = NavPage.Service;
@@ -282,12 +283,16 @@ internal sealed partial class MainForm : Form
         _nav.PageChosen += (_, page) => ShowPage(page);
 
         _titleBar = new TitleBar(this);
+        _recordingBanner = new RecordingWarningBanner();
+        _recordingBanner.KeepRecording += (_, _) => OnKeepRecordingClicked();
+        _recordingBanner.StopNow += (_, _) => OnStopRecordingNowClicked();
 
         var content = new Panel { Dock = DockStyle.Fill };
         content.Controls.Add(_servicePage);
         content.Controls.Add(_logPage);
         content.Controls.Add(_bulletinView);
         content.Controls.Add(_boardView);
+        content.Controls.Add(_recordingBanner);
         content.Controls.Add(_nav);
 
         Controls.Add(content);
@@ -306,6 +311,7 @@ internal sealed partial class MainForm : Form
             ApplyThemeToMain();
             _renamer = new RecordingRenamer(_obs, () => _config, CurrentRecordingItem, LogSafe2);
             ServiceEnvironment.LastRecording = () => _renamer?.LastRecordingPath;
+            BindRecordingWatch();
             _ = ConnectObsForEventsAsync();
             _tickTimer.Start();
             _animTimer.Start();
@@ -326,6 +332,7 @@ internal sealed partial class MainForm : Form
         FormClosing += (_, _) =>
         {
             _boardView.FlushPendingSave();
+            StopRecordingIfClosing();
             if (!DemoMode)
             {
                 SaveWindowPlacement();
@@ -363,6 +370,7 @@ internal sealed partial class MainForm : Form
         _config = AppConfig.LoadOrDefault(_applicationDirectory);
         _delayBox.Value = Math.Clamp(_config.DelaySeconds, (int)_delayBox.Minimum, (int)_delayBox.Maximum);
         _session.Delay = _config.Delay;
+        ApplyRecordingSettings();
         _obs.Configure(_config.Obs);
         ApplyConnectionLimits();
         SetAutoAdvanceChecked(_config.AutoAdvanceByTime);
@@ -471,6 +479,7 @@ internal sealed partial class MainForm : Form
             : $"{cues.Items.Count} cues · {cues.Source}";
         RefreshLineList();
         SetStatus("Loaded. Click a cue or use the arrow keys. Steps run after the delay.");
+        SyncRecordingHighlight();
     }
 
     private void LoadCueFile(string path, bool rememberPath)
@@ -696,6 +705,7 @@ internal sealed partial class MainForm : Form
         _session.ApplyTriggers(_config.Triggers, _config.Begin, _config.End);
         _obs.Configure(_config.Obs);
         ApplyConnectionLimits();
+        ApplyRecordingSettings();
         SaveConfig();
         ReloadCameraProfiles();
         RefreshLineList();
@@ -876,6 +886,7 @@ internal sealed partial class MainForm : Form
     {
         MaybeAutoAdvance();
         var now = DateTime.UtcNow;
+        TickRecordingWatch(now);
         if (_session.Tick(now))
         {
             _lineList.Invalidate();
@@ -929,6 +940,7 @@ internal sealed partial class MainForm : Form
         if (_session.CurrentLine is not ServiceLine line)
         {
             SetStatus("No line selected.");
+            SyncRecordingHighlight();
             return;
         }
 
@@ -953,6 +965,7 @@ internal sealed partial class MainForm : Form
         }
 
         SetStatus($"Current: {line.Text}  ({script})");
+        SyncRecordingHighlight();
     }
 
     private static Rectangle AltRect(Rectangle b) =>
@@ -1257,7 +1270,13 @@ internal sealed partial class MainForm : Form
             // line or option, matching Stream Deck multi-actions. A Delay step with
             // EndEarlyOnLeave is the exception: leave ends that wait and the rest
             // of this sequence runs immediately.
-            await runner.RunAsync(steps, line, option, LogFromRun, leaveToken: leaveToken);
+            await runner.RunAsync(
+                steps,
+                line,
+                option,
+                LogFromRun,
+                leaveToken: leaveToken,
+                afterStep: (step, remaining) => NoteRecordingStep(line, step, remaining));
         }
         catch (Exception ex)
         {

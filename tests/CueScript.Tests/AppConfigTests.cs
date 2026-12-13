@@ -96,6 +96,27 @@ public class AppConfigTests
     }
 
     [Fact]
+    public void Recording_stop_warning_seconds_default_and_clamp()
+    {
+        var defaults = AppConfig.LoadFromJson("{}");
+        Assert.Equal(AppConfig.DefaultRecordingStopWarningSeconds, defaults.RecordingStopWarningSeconds);
+        Assert.Equal(10, defaults.RecordingStopWarningSeconds);
+
+        var saved = AppConfig.LoadFromJson("""{ "recordingStopWarningSeconds": 25 }""");
+        Assert.Equal(25, saved.RecordingStopWarningSeconds);
+        Assert.Contains("\"recordingStopWarningSeconds\": 25", saved.ToJson(), StringComparison.Ordinal);
+
+        var immediate = AppConfig.LoadFromJson("""{ "recordingStopWarningSeconds": 0 }""");
+        Assert.Equal(0, immediate.RecordingStopWarningSeconds);
+
+        var negative = AppConfig.LoadFromJson("""{ "recordingStopWarningSeconds": -3 }""");
+        Assert.Equal(AppConfig.DefaultRecordingStopWarningSeconds, negative.RecordingStopWarningSeconds);
+
+        var huge = AppConfig.LoadFromJson("""{ "recordingStopWarningSeconds": 9999 }""");
+        Assert.Equal(RecordingLeaveWatch.MaxWarningSeconds, huge.RecordingStopWarningSeconds);
+    }
+
+    [Fact]
     public void Timeouts_and_device_ports_default_when_omitted_and_round_trip()
     {
         var defaults = AppConfig.LoadFromJson("{}");

@@ -34,6 +34,7 @@ internal sealed partial class SettingsForm : Form
     private readonly TextBox _mcpTokenBox = new() { UseSystemPasswordChar = true, Width = 180 };
     private CheckBox _nameRecordingsBox = new();
     private TextBox _recordingFormatBox = new();
+    private readonly NumericUpDown _recordingStopWarningBox = new();
     private ToolTip tip0 = new();
 
     public AppConfig Result { get; private set; }
@@ -144,13 +145,22 @@ internal sealed partial class SettingsForm : Form
         _recordingFormatBox.Width = 170;
         _recordingFormatBox.Text = string.IsNullOrWhiteSpace(current.RecordingNameFormat) ? RecordingNaming.DefaultFormat : current.RecordingNameFormat;
         _recordingFormatBox.PlaceholderText = RecordingNaming.DefaultFormat;
+        var recordingStopLabel = SettingsUi.FieldLabel("Stop warning (s):");
+        _recordingStopWarningBox.Minimum = 0;
+        _recordingStopWarningBox.Maximum = RecordingLeaveWatch.MaxWarningSeconds;
+        _recordingStopWarningBox.DecimalPlaces = 0;
+        _recordingStopWarningBox.Width = 70;
+        _recordingStopWarningBox.Value = Math.Clamp(
+            current.RecordingStopWarningSeconds,
+            0,
+            RecordingLeaveWatch.MaxWarningSeconds);
         _themeBox.Dock = DockStyle.None;
         _themeBox.Width = 140;
         _obsPortBox.Dock = DockStyle.None;
         _obsPortBox.Width = 80;
         _delayBox.Width = 70;
 
-        // Manual four-row layout (label + control positions computed on resize).
+        // Manual five-row layout (label + control positions computed on resize).
         var topCard = new SettingsCard(null) { MinimumSize = new Size(0, 100) };
         var area = topCard.Body;
         var canvas = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
@@ -158,6 +168,7 @@ internal sealed partial class SettingsForm : Form
 
         foreach (var c in new Control[] { urlLabel, _urlBox, pageLabel2, _autoAdvanceBox, hostLabel, _obsHostBox, portLabel, _obsPortBox,
                      passwordLabel, _obsPasswordBox, testButton, delayLabel, _delayBox, themeLabel, _themeBox, _nameRecordingsBox, _recordingFormatBox,
+                     recordingStopLabel, _recordingStopWarningBox,
                      mcpLabel, _mcpEnabledBox, mcpPortLabel, _mcpPortBox, mcpTokenLabel, _mcpTokenBox })
         {
             c.Dock = DockStyle.None;
@@ -187,7 +198,7 @@ internal sealed partial class SettingsForm : Form
         void LayoutTop()
         {
             var w = canvas.ClientSize.Width;
-            var rowH = Math.Max(28, canvas.ClientSize.Height / 4);
+            var rowH = Math.Max(28, canvas.ClientSize.Height / 5);
             const int gap = 8;
             const int group = 24;
 
@@ -230,10 +241,16 @@ internal sealed partial class SettingsForm : Form
             var checkW = TextRenderer.MeasureText(_nameRecordingsBox.Text, _nameRecordingsBox.Font).Width + 40;
             PlaceBox(_nameRecordingsBox, x, r2, rowH, checkW);
             x = _nameRecordingsBox.Right + gap;
-            PlaceBox(_recordingFormatBox, x, r2, rowH, Math.Max(120, Math.Min(_recordingFormatBox.Width, w - x)));
+            PlaceBox(_recordingFormatBox, x, r2, rowH, Math.Max(120, Math.Min(220, w - x)));
 
-            // Row 3: loopback MCP server. The token is never written to the log.
-            var r3 = rowH * 3;
+            // Row 3: leave-recording auto-stop warning.
+            var rWarn = rowH * 3;
+            PlaceLabel(recordingStopLabel, 0, rWarn, rowH);
+            x = recordingStopLabel.Right + gap;
+            PlaceBox(_recordingStopWarningBox, x, rWarn, rowH, _recordingStopWarningBox.Width);
+
+            // Row 4: loopback MCP server. The token is never written to the log.
+            var r3 = rowH * 4;
             PlaceLabel(mcpLabel, 0, r3, rowH);
             x = mcpLabel.Right + gap;
             var mcpCheckW = TextRenderer.MeasureText(_mcpEnabledBox.Text, _mcpEnabledBox.Font).Width + 28;
@@ -252,11 +269,12 @@ internal sealed partial class SettingsForm : Form
         canvas.HandleCreated += (_, _) => LayoutTop();
         tip0 = new ToolTip { AutoPopDelay = 30000, InitialDelay = 300 };
         tip0.SetToolTip(_recordingFormatBox, "Recording name format. Tokens: {date} yyyy-MM-dd, {time} HHmm, {item}, {option} Main/Alt, {trigger}.");
+        tip0.SetToolTip(_recordingStopWarningBox, "After you leave a cue that started an OBS recording, wait this many seconds before auto-stopping. Keep recording cancels that stop. 0 stops as soon as you leave. Default 10.");
         tip0.SetToolTip(_mcpEnabledBox, "Listen on http://127.0.0.1:<port>/mcp so an assistant can read and drive the cue list. Off by default.");
         tip0.SetToolTip(_mcpPortBox, "Loopback port. The URL is http://127.0.0.1:<port>/mcp.");
         tip0.SetToolTip(_mcpTokenBox, "Optional. When set, clients must send Authorization: Bearer and this value. It is saved in config.json and is never written to the log. CueScript.exe --mcp-stdio reads it from that file.");
 
-        var top = new Panel { Dock = DockStyle.Top, Height = 208, Padding = new Padding(12, 8, 12, 4) };
+        var top = new Panel { Dock = DockStyle.Top, Height = 248, Padding = new Padding(12, 8, 12, 4) };
         top.Controls.Add(topCard);
 
         // ---- Help line with ? tooltip ----
@@ -823,6 +841,7 @@ internal sealed partial class SettingsForm : Form
             Window = _original.Window,
             NameRecordings = _nameRecordingsBox.Checked,
             RecordingNameFormat = string.IsNullOrWhiteSpace(_recordingFormatBox.Text) ? RecordingNaming.DefaultFormat : _recordingFormatBox.Text.Trim(),
+            RecordingStopWarningSeconds = (int)_recordingStopWarningBox.Value,
             McpEnabled = _mcpEnabledBox.Checked,
             McpPort = (int)_mcpPortBox.Value,
             McpToken = string.IsNullOrWhiteSpace(_mcpTokenBox.Text) ? null : _mcpTokenBox.Text.Trim()
