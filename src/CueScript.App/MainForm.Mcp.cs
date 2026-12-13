@@ -23,7 +23,8 @@ internal sealed partial class MainForm
                 ObsHost = string.IsNullOrWhiteSpace(_config.Obs.Host) ? ObsConnectionOptions.DefaultHost : _config.Obs.Host,
                 ObsPort = _config.Obs.Port,
                 CamerasConfigured = _config.Cameras?.Count ?? 0,
-                MixerConfigured = !string.IsNullOrWhiteSpace(_config.Mixer?.Ip)
+                MixerConfigured = !string.IsNullOrWhiteSpace(_config.Mixer?.Ip),
+                CueListDirty = _cueListDirty
             },
             Items = BuildItemViews(),
             CueListJson = CueListResourceWriter.Write(_loadedCues)
@@ -135,6 +136,7 @@ internal sealed partial class MainForm
                 _reloadWebUrl = null;
                 _config.CueListPath = null;
                 ApplyCueList(CueListParser.Parse(content, "pasted text"));
+                _cueListDirty = false;
                 Log("Loaded pasted text from MCP.");
             }
             else
@@ -157,6 +159,237 @@ internal sealed partial class MainForm
         {
             return CueLoadResult.Fail(ex.Message);
         }
+    }
+
+    internal CameraListResult ListCamerasForMcp()
+    {
+        var cameras = new List<CameraView>(_config.Cameras.Count);
+        foreach (var camera in _config.Cameras)
+        {
+            var profile = CameraProfileCatalog.Active.Find(camera.Type);
+            cameras.Add(new CameraView
+            {
+                Name = camera.Name,
+                Type = CameraType.Canonical(camera.Type),
+                Ip = camera.Ip ?? string.Empty,
+                Port = camera.Port,
+                Address = camera.Address,
+                Protocol = profile?.Protocol ?? string.Empty,
+                Transport = profile?.Transport,
+                HasLogin = !string.IsNullOrWhiteSpace(camera.User) || !string.IsNullOrWhiteSpace(camera.Password),
+                HasAbsolute = profile is not null && profile.TryGetAction("absolute", out _)
+            });
+        }
+
+        return new CameraListResult { Cameras = cameras };
+    }
+
+    internal CameraTypesResult ListCameraTypesForMcp()
+    {
+        var types = new List<CameraTypeView>(CameraProfileCatalog.Active.Profiles.Count);
+        foreach (var profile in CameraProfileCatalog.Active.Profiles)
+        {
+            types.Add(new CameraTypeView
+            {
+                Name = profile.Name,
+                Protocol = profile.Protocol,
+                Transport = profile.Transport,
+                DefaultPort = profile.DefaultPort,
+                Auth = string.IsNullOrWhiteSpace(profile.Auth) ? "none" : profile.Auth,
+                BuiltIn = profile.BuiltIn,
+                OverridesBuiltIn = profile.OverridesBuiltIn,
+                HasAbsolute = profile.TryGetAction("absolute", out _),
+                Actions = profile.Actions.Keys.ToList()
+            });
+        }
+
+        return new CameraTypesResult { Types = types };
+    }
+
+    internal IReadOnlyList<CameraDevice> SnapshotCamerasForMcp() =>
+        _config.Cameras.Select(camera => camera.Clone()).ToList();
+
+    internal TimeSpan CameraTimeoutForMcp() =>
+        TimeSpan.FromSeconds((_config.Timeouts ?? new TimeoutSettings()).CameraHttpSeconds);
+
+    internal void AppendLogFromBackground(string message) => LogFromRun(message);
+
+    internal bool CueListNeedsConfirm() =>
+        _cueListDirty || (_loadedCues?.Items.Count ?? 0) > 0;
+
+    internal CueList CurrentCueList() =>
+        _loadedCues ?? CueListEditing.Empty("Cue list");
+
+    internal CueEditResult NewScriptForMcp(string? title, bool confirm)
+    {
+        if (CueListNeedsConfirm() && !confirm)
+        {
+            return CueEditResult.Fail(
+                "The current list has cues or unsaved edits. Pass confirm true to replace it with a blank list.");
+        }
+
+        ForgetCueListSource();
+        ApplyCueList(CueListEditing.Empty(title));
+        _cueListDirty = true;
+        TrySaveConfig(showDialog: false);
+        Log("Started a new cue list" + (string.IsNullOrWhiteSpace(title) ? "." : ": " + title.Trim() + "."));
+        return CueEditResult.Success("Started a new cue list.", CurrentCueList());
+    }
+
+    internal CueEditResult SetScriptTitleForMcp(string title)
+    {
+        var list = CueListEditing.WithTitle(CurrentCueList(), title);
+        _loadedCues = list;
+        _titleLabel.Text = list.Title;
+        _cueListDirty = true;
+        Log("Cue list title is now “" + list.Title + "”.");
+        return CueEditResult.Success("Title is “" + list.Title + "”.", list);
+    }
+
+    internal CueEditResult ClearScriptForMcp(bool confirm)
+    {
+        if (!confirm)
+        {
+            return CueEditResult.Fail("Clearing the cue list discards unsaved cues. Pass confirm true to continue.");
+        }
+
+        var title = CurrentCueList().Title;
+        ForgetCueListSource();
+        ApplyCueList(CueListEditing.Empty(title));
+        _cueListDirty = true;
+        TrySaveConfig(showDialog: false);
+        Log("Cleared the cue list.");
+        return CueEditResult.Success("Cleared the cue list.", CurrentCueList());
+    }
+
+    internal CueEditResult AddCueForMcp(string text, int? at, string? time, string? duration)
+    {
+        var result = CueListEditing.AddCue(CurrentCueList(), text, at, time, duration);
+        return ApplyEdit(result);
+    }
+
+    internal CueEditResult UpdateCueForMcp(
+        int? index,
+        double? order,
+        string? text,
+        bool hasTime,
+        string? time,
+        bool hasDuration,
+        string? duration)
+    {
+        var result = CueListEditing.UpdateCue(CurrentCueList(), index, order, text, hasTime, time, hasDuration, duration);
+        return ApplyEdit(result);
+    }
+
+    internal CueEditResult MoveCueForMcp(int from, int to)
+    {
+        var result = CueListEditing.MoveCue(CurrentCueList(), from, to);
+        return ApplyEdit(result);
+    }
+
+    internal CueEditResult RemoveCueForMcp(int? index, double? order, bool confirm)
+    {
+        var result = CueListEditing.RemoveCue(CurrentCueList(), index, order, confirm);
+        return ApplyEdit(result);
+    }
+
+    internal CueEditResult AddStepForMcp(int? index, double? order, bool alt, ActionStep step)
+    {
+        var result = CueListEditing.AddStep(CurrentCueList(), index, order, alt, step);
+        return ApplyEdit(result);
+    }
+
+    internal CueEditResult RemoveStepForMcp(int? index, double? order, bool alt, int stepIndex)
+    {
+        var result = CueListEditing.RemoveStep(CurrentCueList(), index, order, alt, stepIndex);
+        return ApplyEdit(result);
+    }
+
+    internal CueScriptSnapshot GetScriptForMcp()
+    {
+        var list = CurrentCueList();
+        return new CueScriptSnapshot
+        {
+            Title = list.Title,
+            Source = list.Source,
+            Path = _reloadPath,
+            Dirty = _cueListDirty,
+            Items = list.Items,
+            Json = CueListEditing.WriteFileJson(list)
+        };
+    }
+
+    internal CueEditResult SaveScriptForMcp(string path, bool confirm)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return CueEditResult.Fail("Pass path, the .json file to write.");
+        }
+
+        string full;
+        try
+        {
+            full = Path.GetFullPath(path.Trim());
+        }
+        catch (Exception ex)
+        {
+            return CueEditResult.Fail("That path is not valid: " + ex.Message);
+        }
+
+        if (File.Exists(full) && !confirm)
+        {
+            return CueEditResult.Fail("That file already exists. Pass confirm true to overwrite it.");
+        }
+
+        var list = CurrentCueList();
+        try
+        {
+            var folder = Path.GetDirectoryName(full);
+            if (!string.IsNullOrEmpty(folder))
+            {
+                Directory.CreateDirectory(folder);
+            }
+
+            File.WriteAllText(full, CueListEditing.WriteFileJson(list));
+        }
+        catch (Exception ex)
+        {
+            return CueEditResult.Fail("Could not write " + full + ": " + ex.Message);
+        }
+
+        _reloadPath = full;
+        _reloadPaste = null;
+        _reloadWebUrl = null;
+        _config.CueListPath = full;
+        _cueListDirty = false;
+        _loadedCues = new CueList(list.Title, full, list.Items);
+        _sourceLabel.Text = list.Items.Count == 0
+            ? "No cues loaded"
+            : $"{list.Items.Count} cues · {full}";
+        TrySaveConfig(showDialog: false);
+        Log("Saved cue list to " + full + ".");
+        return CueEditResult.Success("Saved " + list.Title + " to " + full + ".", CurrentCueList());
+    }
+
+    private CueEditResult ApplyEdit(CueEditResult result)
+    {
+        if (!result.Ok)
+        {
+            return result;
+        }
+
+        ApplyCueList(result.List);
+        _cueListDirty = true;
+        Log(result.Message);
+        return result;
+    }
+
+    private void ForgetCueListSource()
+    {
+        _reloadPath = null;
+        _reloadPaste = null;
+        _reloadWebUrl = null;
+        _config.CueListPath = null;
     }
 
     internal CueFlagResult SetAutoAdvanceForMcp(bool enabled)
@@ -186,7 +419,11 @@ internal sealed partial class MainForm
         try
         {
             var adapter = new CueScriptMcpAdapter(this);
-            var server = new McpServer(adapter, adapter, instructions: CueScriptMcpTools.Instructions);
+            var server = new McpServer(
+                adapter,
+                adapter,
+                serverVersion: CueScriptInfo.Version,
+                instructions: CueScriptMcpTools.Instructions);
             _mcpHost = McpLoopbackHost.Start(server, _config.McpPort, _config.McpToken);
             var auth = string.IsNullOrWhiteSpace(_config.McpToken) ? "no token" : "bearer token required";
             Log("MCP listening on " + _mcpHost.Url + " (" + auth + ").");

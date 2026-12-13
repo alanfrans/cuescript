@@ -4,7 +4,7 @@ A Windows app for stepping through a cue list during a live event, stream, class
 
 ## What it does
 
-- Loads a **cue list** from JSON (the usual format), from plain text, or from pasted text. An optional web page can be imported when you set a URL.
+- Loads a **cue list** from JSON (the usual format), from plain text, or from pasted text. **New** starts a blank list; **Add cue** appends one cue by wording; **Save** writes JSON. An optional web page can be imported when you set a URL.
 - The list always starts with **Begin** and ends with **End**. They stay in place when you reload or paste. They look muted and italic. Give them steps in Settings if you want them to do something.
 - The current cue is highlighted. Cues that have already been held for the full delay are marked visited once you leave them. The selected cue stays highlighted so you can see your place.
 - Click a cue, or use **Up** and **Down**, to move. A **delay** (in seconds) controls when steps run. Leave the cue before the delay finishes and nothing runs.
@@ -42,7 +42,7 @@ A bare array of items is also valid:
 ```
 
 - **order** — number. Cues are shown in ascending order. The same order keeps the order they appear in the file. Cues that omit `order` are placed after numbered ones, still in file order.
-- **text** — required cue text.
+- **text** — required cue text. An empty `items` array is a blank list (New, or `new_script`).
 - **time** — optional. `HH:mm`, `HH:mm:ss`, or a full ISO 8601 date-time such as `2026-12-08T19:00:00-06:00`. A clock time uses today's date. The time is shown on the card.
 - **duration** — optional, and only for display. A number of seconds (`90` or `"90"`) or `mm:ss` / `h:mm:ss` (`"15:00"`). It does not drive auto-advance.
 - **steps** / **altSteps** — optional inline steps, using the same step objects as triggers in `config.json`. A Delay in either list can set `endEarlyOnLeave` to `true`.
@@ -54,7 +54,7 @@ A bare array of items is also valid:
 1. Unzip a release folder, or build from source (below).
 2. For the framework-dependent build, install the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) if it is not already there. A self-contained publish does not need a separate runtime.
 3. Edit `config.json` next to `CueScript.exe`, or use **Settings**, and set each trigger's steps. The sample triggers are Pre-show, Welcome, Segment, Break, and Closing.
-4. Start `CueScript.exe`. If you have not chosen a cue list yet, it opens `cue-list.json` when that file is next to the exe. **Load file** or **Paste text** replaces it. The path you load is remembered for the next launch.
+4. Start `CueScript.exe`. If you have not chosen a cue list yet, it opens `cue-list.json` when that file is next to the exe. **New** starts a blank list, **Add cue** appends a card, and **Save** writes JSON. **Load file** or **Paste text** replaces the list. The path you load or save is remembered for the next launch.
 
 Settings are saved to `config.json` next to the exe when that folder is writable, otherwise to `%AppData%\cuescript\config.json`.
 
@@ -296,11 +296,13 @@ A missing or empty `mcpToken` means no auth. A non-empty token is required on ev
 
 Highlighting and running steps are separate, the same as the window. `next_item`, `previous_item`, and `go_to_item` move the highlight (arrow keys or a click) and land on Main. Steps run after the highlight delay, or immediately when you call `run_current_steps` (Enter). Those three tools, and `load_cue_list`, count as leaving the current cue: a Delay with `endEarlyOnLeave` ends and the steps after it run immediately. Auto-advance by time does the same when it moves the highlight.
 
-### Claude Desktop
+### Claude Desktop, Cursor, and other stdio clients
 
-Claude Desktop launches a command and speaks MCP on that process's stdin and stdout. CueScript's window is already running; the extra process is only a bridge. It reads the port and token from `config.json` and forwards each line to the HTTP endpoint. Start CueScript and leave MCP enabled before the client connects. If the app is not running, the bridge returns a JSON-RPC error that says so.
+The client launches a command and speaks MCP on that process's stdin and stdout (JSON-RPC 2.0, one message per line). CueScript's window is already running; the extra process is only a bridge. It reads the port and token from `config.json` and forwards each line to the HTTP endpoint on `127.0.0.1`. Start CueScript and leave MCP enabled before the client connects. If the app is not running, the bridge returns a JSON-RPC error that says so.
 
-`claude_desktop_config.json`:
+`--mcp-stdio` is on `CueScript.exe` rather than a second project so the client starts the same binary that sits next to `config.json`. A WinExe has no console window; when the client redirects stdin and stdout, those handles are enough.
+
+Claude Desktop (`claude_desktop_config.json`), Cursor (`.cursor/mcp.json` or the MCP servers UI), and a local MCP host for Grok Bot can all use:
 
 ```json
 {
@@ -327,11 +329,31 @@ Claude Desktop launches a command and speaks MCP on that process's stdin and std
 | `go_to_item` | Highlight by `order` (the number from the file) or `index` (0-based, Begin is 0). Pass one of them. |
 | `run_current_steps` | Run the highlighted row now (Enter), Main or Alt, whichever is selected. |
 | `load_cue_list` | Load a file `path`, or inline `content` (JSON or one cue per line). |
+| `new_script` | Start a blank cue list in the live window. If the current list has cues or unsaved edits, pass `confirm` true. |
+| `set_script_title` | Set the cue list heading. |
+| `clear_script` | Remove every cue. Requires `confirm` true. |
+| `add_cue` | Append or insert one cue by `text`. Optional `at` (0-based among cues), `time`, and `duration`. |
+| `update_cue` | Change `text`, `time`, and/or `duration` on one cue (`index` or `order`). Pass `time` or `duration` as null to clear. |
+| `move_cue` | Reorder: `from` and `to` are 0-based indexes among cues. Order numbers become 1..n. |
+| `remove_cue` | Delete one cue (`index` or `order`). Requires `confirm` true. |
+| `add_step` | Add a Main or Alt step (`option`). Pass `type` and type-specific fields (Camera `camera`/`preset`, Delay `seconds`, Obs `obsAction`, and so on). Does not run the step. Image board zones stay on the Board tab. |
+| `remove_step` | Remove one Main or Alt step. Pass `index` or `order`, and `step` (0-based). |
+| `get_script` | The live list as editable JSON, including PowerShell `command` and Open `arguments`. No passwords, camera logins, mixer IP, or MCP token. |
+| `save_script` | Write the live list to a `path`. If that file exists, pass `confirm` true. Remembers the path for Reload. |
 | `set_auto_advance` | Turn auto-advance by time on or off. |
 | `list_board_zones` | Zones on the image board: name, the script each runs, and its rectangle as 0 to 1 fractions of the picture. Runs nothing. |
 | `press_board_zone` | Run the script of the zone with this `name`, the same as clicking it. Main steps only. |
+| `list_cameras` | Cameras in Settings: name, type, IP, port, optional VISCA address, protocol, and whether a login is stored. No user names or passwords. |
+| `list_camera_types` | Camera profiles (built-in and `camera-types` JSON): name, protocol, VISCA transport, default port, auth kind, and action keys. No command templates or credentials. |
+| `recall_camera_preset` | Recall `preset` on `camera`, the same as a Camera step PresetCall (Test now). |
+| `save_camera_preset` | Save the current position into `preset` on `camera`. Overwrites that slot. Requires `confirm` true. |
+| `move_camera` | Move `camera` now: `PanTilt` (needs `direction` and `seconds`), `ZoomIn` / `ZoomOut` (need `seconds`), `Home`, `Stop`, or `Absolute` (`panPosition` and `tiltPosition` as 4 hex digits). Timed pan/tilt and zoom wait, then send stop. |
 
-`resources/list` and `resources/read` expose the loaded cue list at `cuescript://cuelist`. That JSON is the cue list only (no Begin or End). Inline script text and Open-step arguments are left out.
+Camera tools send through the same `CameraClient` / profile templates as a Camera step. They need CueScript running with MCP on. They do not move the cue list highlight.
+
+Ad-hoc script tools edit the live list the same way **New** / **Add cue** / **Save** do. Cue indexes are 0-based and do not include Begin or End. `new_script` (when replacing cues or unsaved edits), `clear_script`, `remove_cue`, and overwriting a file with `save_script` require `confirm` true. Bad arguments return a plain error; they do not throw a JSON exception to the client.
+
+`resources/list` and `resources/read` expose the loaded cue list at `cuescript://cuelist`. That JSON is the cue list only (no Begin or End). Inline script text and Open-step arguments are left out. Use `get_script` when you need those fields to keep editing.
 
 ## Building
 

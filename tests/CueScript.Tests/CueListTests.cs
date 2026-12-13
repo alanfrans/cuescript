@@ -206,6 +206,14 @@ public class CueListTests
     }
 
     [Fact]
+    public void Empty_items_array_is_a_blank_list()
+    {
+        var list = CueListParser.Parse("""{"title":"Blank","items":[]}""", "memory", Clock);
+        Assert.Equal("Blank", list.Title);
+        Assert.Empty(list.Items);
+    }
+
+    [Fact]
     public void Missing_text_and_bad_time_are_rejected()
     {
         Assert.Throws<InvalidOperationException>(() => CueListParser.Parse("""{"items":[{"order":1}]}""", "x", Clock));
