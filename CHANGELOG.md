@@ -4,6 +4,16 @@ All notable changes to CueScript are recorded here. Newest changes go at the top
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-13
+
+### Fixed
+
+- Cue list header no longer clips the title, the “N cues” line, or the New / Add cue / Save / Auto-advance row. The header row sizes to its contents instead of a fixed 84px, so it stays clear of the script list at 100%/125%/150% DPI. Long titles ellipsize and show the full name on hover.
+
+### Changed
+
+- Product version is 2.3.1. The MCP `initialize` result uses that version.
+
 ## [2.3.0] - 2026-12-13
 
 ### Added

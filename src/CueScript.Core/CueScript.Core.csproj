@@ -8,7 +8,7 @@
     <RootNamespace>CueScript</RootNamespace>
     <AssemblyName>CueScript.Core</AssemblyName>
     <Product>CueScript</Product>
-    <Version>2.3.0</Version>
+    <Version>2.3.1</Version>
     <Authors>Alan Frans</Authors>
     <Copyright>Copyright (c) 2026 Alan Frans</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

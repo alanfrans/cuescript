@@ -47,6 +47,12 @@ internal sealed partial class MainForm : Form
     private readonly Label _sourceLabel;
     private readonly NumericUpDown _delayBox;
     private readonly CheckBox _autoAdvanceBox;
+    private readonly ToolTip _headerTip = new()
+    {
+        ShowAlways = true,
+        AutoPopDelay = 20000,
+        InitialDelay = 400
+    };
     private readonly BufferedListBox _lineList;
     private readonly TextBox _logBox;
     private readonly StatusStrip _status;
@@ -81,20 +87,24 @@ internal sealed partial class MainForm : Form
         _titleLabel = new Label
         {
             AutoSize = false,
+            AutoEllipsis = true,
             Dock = DockStyle.Fill,
             Font = new Font("Segoe UI", 16F, FontStyle.Bold),
             ForeColor = Color.FromArgb(31, 63, 96),
             Text = "Cue list",
-            TextAlign = ContentAlignment.MiddleLeft
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(0, 0, 8, 0)
         };
 
         _sourceLabel = new Label
         {
             AutoSize = false,
+            AutoEllipsis = true,
             Dock = DockStyle.Fill,
             ForeColor = Color.FromArgb(91, 100, 117),
             Text = "No cue list loaded",
-            TextAlign = ContentAlignment.MiddleLeft
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(0, 0, 8, 0)
         };
 
         var delayCaption = new Label
@@ -102,8 +112,8 @@ internal sealed partial class MainForm : Form
             AutoSize = true,
             Text = "Delay (seconds):",
             Tag = "muted",
-            TextAlign = ContentAlignment.MiddleRight,
-            Anchor = AnchorStyles.Right
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(0, 8, 6, 0)
         };
 
         _delayBox = new NumericUpDown
@@ -113,7 +123,7 @@ internal sealed partial class MainForm : Form
             DecimalPlaces = 0,
             Width = 70,
             Value = AppConfig.DefaultDelaySeconds,
-            Anchor = AnchorStyles.Left
+            Margin = new Padding(0, 4, 0, 0)
         };
         _delayBox.ValueChanged += (_, _) =>
         {
@@ -132,7 +142,7 @@ internal sealed partial class MainForm : Form
         {
             Text = "Auto-advance by time",
             AutoSize = true,
-            Margin = new Padding(12, 8, 0, 0),
+            Margin = new Padding(12, 8, 4, 2),
             Checked = _config.AutoAdvanceByTime
         };
         _autoAdvanceBox.CheckedChanged += (_, _) =>
@@ -146,54 +156,36 @@ internal sealed partial class MainForm : Form
             _lastAutoIndex = null;
         };
 
+        var delayCluster = HeaderCluster(delayCaption, _delayBox);
+        delayCluster.Margin = new Padding(8, 0, 8, 0);
+        var extraButtons = HeaderCluster(reloadButton, loadFileButton, pasteButton, importButton);
+        var editButtons = HeaderCluster(newButton, addCueButton, saveButton);
+
+        // Height follows the two AutoSize rows (and DPI). Button clusters are AutoSize,
+        // not Dock=Fill, so they cannot steal leftover width from the title column.
         var header = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 6,
+            ColumnCount = 3,
             RowCount = 2,
             Padding = new Padding(12, 10, 12, 4),
-            AutoSize = false
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            GrowStyle = TableLayoutPanelGrowStyle.FixedSize
         };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         header.Controls.Add(_titleLabel, 0, 0);
-        header.Controls.Add(delayCaption, 1, 0);
-        header.Controls.Add(_delayBox, 2, 0);
-        var extraButtons = new FlowLayoutPanel
-        {
-            AutoSize = true,
-            WrapContents = false,
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            Padding = new Padding(0)
-        };
-        extraButtons.Controls.Add(reloadButton);
-        extraButtons.Controls.Add(loadFileButton);
-        extraButtons.Controls.Add(pasteButton);
-        extraButtons.Controls.Add(importButton);
-        header.Controls.Add(extraButtons, 5, 0);
+        header.Controls.Add(delayCluster, 1, 0);
+        header.Controls.Add(extraButtons, 2, 0);
         header.Controls.Add(_sourceLabel, 0, 1);
-        header.SetColumnSpan(_sourceLabel, 3);
-        var editButtons = new FlowLayoutPanel
-        {
-            AutoSize = true,
-            WrapContents = false,
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            Padding = new Padding(0)
-        };
-        editButtons.Controls.Add(newButton);
-        editButtons.Controls.Add(addCueButton);
-        editButtons.Controls.Add(saveButton);
-        header.Controls.Add(editButtons, 3, 1);
-        header.SetColumnSpan(editButtons, 2);
-        header.Controls.Add(_autoAdvanceBox, 5, 1);
+        header.Controls.Add(editButtons, 1, 1);
+        header.Controls.Add(_autoAdvanceBox, 2, 1);
+        WatchEllipsis(_titleLabel);
+        WatchEllipsis(_sourceLabel);
 
         _lineList = new BufferedListBox
         {
@@ -252,8 +244,9 @@ internal sealed partial class MainForm : Form
             ColumnCount = 1,
             Padding = new Padding(6)
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.Controls.Add(header, 0, 0);
         root.Controls.Add(listHost, 0, 1);
@@ -363,6 +356,50 @@ internal sealed partial class MainForm : Form
         };
         button.Click += onClick;
         return button;
+    }
+
+    private static FlowLayoutPanel HeaderCluster(params Control[] children)
+    {
+        var panel = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            Padding = Padding.Empty,
+            Margin = Padding.Empty,
+            Anchor = AnchorStyles.Right
+        };
+        foreach (var child in children)
+        {
+            panel.Controls.Add(child);
+        }
+
+        return panel;
+    }
+
+    private void WatchEllipsis(Label label)
+    {
+        void Sync()
+        {
+            var text = label.Text ?? "";
+            var width = label.ClientSize.Width;
+            if (text.Length == 0 || width <= 1)
+            {
+                _headerTip.SetToolTip(label, string.Empty);
+                return;
+            }
+
+            var needed = TextRenderer.MeasureText(
+                text,
+                label.Font,
+                new Size(int.MaxValue, label.ClientSize.Height),
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+            _headerTip.SetToolTip(label, needed > width ? text : string.Empty);
+        }
+
+        label.TextChanged += (_, _) => Sync();
+        label.SizeChanged += (_, _) => Sync();
     }
 
     private void LoadConfig()
