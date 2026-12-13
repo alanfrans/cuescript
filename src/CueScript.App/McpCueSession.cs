@@ -64,6 +64,10 @@ internal sealed class McpCueSession : ICueListSession
 
     public CueEditResult SaveScript(string path, bool confirm) => OnUi(() => _form.SaveScriptForMcp(path, confirm));
 
+    public CueRecordingResult KeepRecording() => OnUi(_form.KeepRecordingForMcp);
+
+    public CueRecordingResult StopRecording() => OnUi(_form.StopRecordingForMcp);
+
     public async Task<CameraCommandResult> RunCameraAsync(ActionStep step, CancellationToken cancellationToken)
     {
         var cameras = OnUi(_form.SnapshotCamerasForMcp);

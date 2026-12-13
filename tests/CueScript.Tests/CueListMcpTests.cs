@@ -100,6 +100,24 @@ public class CueListMcpTests
         Assert.Equal("localhost", status["obs"]!["host"]!.GetValue<string>());
         Assert.False(status["mixerConfigured"]!.GetValue<bool>());
         Assert.False(status["dirty"]!.GetValue<bool>());
+        Assert.True(status["recording"]!["active"]!.GetValue<bool>());
+        Assert.True(status["recording"]!["warning"]!.GetValue<bool>());
+        Assert.Equal(8, status["recording"]!["remainingSeconds"]!.GetValue<int>());
+        Assert.Equal("Welcome", status["recording"]!["ownerText"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Keep_and_stop_recording_dispatch()
+    {
+        var keep = await Call("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"keep_recording"}}""");
+        Assert.Contains("recording:keep", _session.Calls);
+        Assert.True(keep["result"]!["structuredContent"]!["held"]!.GetValue<bool>());
+        Assert.Null(keep["result"]!["isError"]);
+
+        var stop = await Call("""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"stop_recording"}}""");
+        Assert.Contains("recording:stop", _session.Calls);
+        Assert.False(stop["result"]!["structuredContent"]!["active"]!.GetValue<bool>());
+        Assert.Null(stop["result"]!["isError"]);
     }
 
     [Fact]
@@ -491,6 +509,16 @@ public class CueListMcpTests
     {
         public List<string> Calls { get; } = new();
 
+        private CueRecordingStatus _recording = new()
+        {
+            Active = true,
+            Warning = true,
+            CanStop = true,
+            RemainingSeconds = 8,
+            OwnerIndex = 1,
+            OwnerText = "Welcome"
+        };
+
         private CueList _list = new(
             "Show",
             "memory",
@@ -555,7 +583,8 @@ public class CueListMcpTests
                     DelaySeconds = 3,
                     ObsHost = "localhost",
                     ObsPort = 4455,
-                    CueListDirty = _dirty
+                    CueListDirty = _dirty,
+                    Recording = _recording
                 },
                 Items = rows,
                 CueListJson = CueListResourceWriter.Write(_list)
@@ -787,6 +816,37 @@ public class CueListMcpTests
                 Items = _list.Items,
                 Json = CueListEditing.WriteFileJson(_list)
             };
+        }
+
+        public CueRecordingResult KeepRecording()
+        {
+            Calls.Add("recording:keep");
+            if (!_recording.Active)
+            {
+                return CueRecordingResult.Fail("No recording is waiting to auto-stop.", _recording);
+            }
+
+            _recording = new CueRecordingStatus
+            {
+                Active = true,
+                Held = true,
+                CanStop = true,
+                OwnerIndex = 1,
+                OwnerText = "Welcome"
+            };
+            return CueRecordingResult.Success("Keeping the recording started by “Welcome”.", _recording);
+        }
+
+        public CueRecordingResult StopRecording()
+        {
+            Calls.Add("recording:stop");
+            if (!_recording.Active)
+            {
+                return CueRecordingResult.Fail("CueScript is not tracking a recording it can stop.", _recording);
+            }
+
+            _recording = new CueRecordingStatus();
+            return CueRecordingResult.Success("Stopped the recording.", _recording);
         }
 
         public CueEditResult SaveScript(string path, bool confirm)

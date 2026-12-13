@@ -62,6 +62,10 @@ public interface ICueListSession
     CueScriptSnapshot GetScript();
 
     CueEditResult SaveScript(string path, bool confirm);
+
+    CueRecordingResult KeepRecording();
+
+    CueRecordingResult StopRecording();
 }
 
 public sealed class CueSessionSnapshot
@@ -102,6 +106,57 @@ public sealed class CueSessionStatus
     public bool MixerConfigured { get; init; }
 
     public bool CueListDirty { get; init; }
+
+    public CueRecordingStatus Recording { get; init; } = new();
+}
+
+public sealed class CueRecordingStatus
+{
+    public bool Active { get; init; }
+
+    public bool Warning { get; init; }
+
+    public bool Held { get; init; }
+
+    public bool CanStop { get; init; }
+
+    public int? RemainingSeconds { get; init; }
+
+    public int? OwnerIndex { get; init; }
+
+    public string? OwnerText { get; init; }
+
+    public static CueRecordingStatus FromWatch(RecordingLeaveSnapshot snap)
+    {
+        ArgumentNullException.ThrowIfNull(snap);
+        var warning = snap.Phase == RecordingWatchPhase.Warning;
+        int? remaining = warning ? (int)Math.Ceiling(snap.Remaining.TotalSeconds) : null;
+        return new CueRecordingStatus
+        {
+            Active = snap.Phase != RecordingWatchPhase.Idle,
+            Warning = warning,
+            Held = snap.Held,
+            CanStop = snap.CanStop && snap.Phase != RecordingWatchPhase.Idle,
+            RemainingSeconds = remaining,
+            OwnerIndex = snap.OwnerIndex,
+            OwnerText = snap.OwnerText
+        };
+    }
+}
+
+public sealed class CueRecordingResult
+{
+    public bool Ok { get; init; }
+
+    public string Message { get; init; } = "";
+
+    public CueRecordingStatus Status { get; init; } = new();
+
+    public static CueRecordingResult Success(string message, CueRecordingStatus status) =>
+        new() { Ok = true, Message = message, Status = status };
+
+    public static CueRecordingResult Fail(string message, CueRecordingStatus status) =>
+        new() { Ok = false, Message = message, Status = status };
 }
 
 public sealed class CueSessionItem
@@ -243,7 +298,7 @@ public static partial class CueScriptMcpTools
     public const string CueListUri = "cuescript://cuelist";
 
     public const string Instructions =
-        "CueScript is showing a live cue list. next_item, previous_item, and go_to_item highlight a row the same way the arrow keys do and do not run steps immediately. Steps run after the highlight delay, or immediately when you call run_current_steps (the same as Enter). Moving the highlight with those tools, or with load_cue_list, ends a Delay that has endEarlyOnLeave set, and the steps after it run immediately. Auto-advance by time does the same when it moves the highlight. The cue list resource is cuescript://cuelist. Passwords, camera logins, the mixer IP, and the MCP token are not available. The image board is separate from the cue list: list_board_zones lists its zones by name, and press_board_zone runs one zone's script now, the same as clicking it in run mode. Cameras: list_cameras and list_camera_types describe the live Settings list and profiles without credentials. recall_camera_preset, save_camera_preset, and move_camera send the same commands as a Camera step (Test now). save_camera_preset overwrites that preset on the camera and requires confirm true. To build a cue list without pasting JSON, use new_script, add_cue, add_step, update_cue, move_cue, remove_cue, get_script, and save_script. new_script (when replacing cues or unsaved edits), clear_script, remove_cue, and overwriting a file with save_script require confirm true. Cue indexes are 0-based and do not include Begin or End.";
+        "CueScript is showing a live cue list. next_item, previous_item, and go_to_item highlight a row the same way the arrow keys do and do not run steps immediately. Steps run after the highlight delay, or immediately when you call run_current_steps (the same as Enter). Moving the highlight with those tools, or with load_cue_list, ends a Delay that has endEarlyOnLeave set, and the steps after it run immediately. Auto-advance by time does the same when it moves the highlight. The cue list resource is cuescript://cuelist. Passwords, camera logins, the mixer IP, and the MCP token are not available. The image board is separate from the cue list: list_board_zones lists its zones by name, and press_board_zone runs one zone's script now, the same as clicking it in run mode. Cameras: list_cameras and list_camera_types describe the live Settings list and profiles without credentials. recall_camera_preset, save_camera_preset, and move_camera send the same commands as a Camera step (Test now). save_camera_preset overwrites that preset on the camera and requires confirm true. To build a cue list without pasting JSON, use new_script, add_cue, add_step, update_cue, move_cue, remove_cue, get_script, and save_script. new_script (when replacing cues or unsaved edits), clear_script, remove_cue, and overwriting a file with save_script require confirm true. Cue indexes are 0-based and do not include Begin or End. When a cue starts OBS recording and the highlight moves away, get_status.recording reports the leave warning; keep_recording cancels the auto-stop, and stop_recording sends OBS StopRecord now.";
 
     public static readonly string[] ToolNames =
     [
@@ -273,7 +328,9 @@ public static partial class CueScriptMcpTools
         "add_step",
         "remove_step",
         "get_script",
-        "save_script"
+        "save_script",
+        "keep_recording",
+        "stop_recording"
     ];
 
     private const string EmptySchema = """{"type":"object","properties":{},"additionalProperties":false}""";
@@ -328,7 +385,7 @@ public static partial class CueScriptMcpTools
         var registry = new McpToolRegistry();
         registry.Register(
             "get_status",
-            "Read the live cue list: title, source, loaded file, current index, cue count, on-screen row count, delay, auto-advance, and whether OBS is connected. Also reports how many cameras are configured and whether a mixer IP is set. Does not include passwords, the MCP token, camera logins, or the mixer IP.",
+            "Read the live cue list: title, source, loaded file, current index, cue count, on-screen row count, delay, auto-advance, and whether OBS is connected. Also reports how many cameras are configured, whether a mixer IP is set, and whether a cue-started OBS recording is active or in the leave-warning countdown. Does not include passwords, the MCP token, camera logins, or the mixer IP.",
             EmptySchema,
             (_, _) => Task.FromResult(GetStatus(session)));
         registry.Register(
@@ -383,6 +440,16 @@ public static partial class CueScriptMcpTools
             (args, _) => Task.FromResult(PressBoardZone(session, args)));
         RegisterCameraTools(registry, session);
         RegisterScriptTools(registry, session);
+        registry.Register(
+            "keep_recording",
+            "Cancel the auto-stop countdown after leaving a cue that started an OBS recording. The recording keeps running while you move to other cues. Returning to the recording cue and leaving again starts a new countdown. No-op with an error if no recording is tracked.",
+            EmptySchema,
+            (_, _) => Task.FromResult(KeepRecording(session)));
+        registry.Register(
+            "stop_recording",
+            "Stop the OBS recording that a cue started, the same as the on-screen Stop now control or an OBS StopRecord step. Works during the leave warning or while the recording is still held. No-op with an error if CueScript is not tracking a stoppable recording.",
+            EmptySchema,
+            (_, _) => Task.FromResult(StopRecording(session)));
         return registry;
     }
 
@@ -448,6 +515,24 @@ public static partial class CueScriptMcpTools
         var snapshot = session.Snapshot();
         var current = snapshot.Items.FirstOrDefault(item => item.IsCurrent);
         return McpToolResult.Success(DescribeStatus(snapshot.Status, current), StatusJson(snapshot.Status, current));
+    }
+
+    private static McpToolResult KeepRecording(ICueListSession session)
+    {
+        var result = session.KeepRecording();
+        var structured = RecordingJson(result.Status);
+        return result.Ok
+            ? McpToolResult.Success(result.Message, structured)
+            : McpToolResult.Failure(result.Message, structured);
+    }
+
+    private static McpToolResult StopRecording(ICueListSession session)
+    {
+        var result = session.StopRecording();
+        var structured = RecordingJson(result.Status);
+        return result.Ok
+            ? McpToolResult.Success(result.Message, structured)
+            : McpToolResult.Failure(result.Message, structured);
     }
 
     private static McpToolResult ListItems(ICueListSession session)
@@ -668,10 +753,30 @@ public static partial class CueScriptMcpTools
             : status.CamerasConfigured + " cameras configured";
         var mixer = status.MixerConfigured ? "mixer IP is set" : "mixer IP is blank";
         var advance = status.AutoAdvanceByTime ? "on" : "off";
+        var recording = DescribeRecording(status.Recording ?? new CueRecordingStatus());
         return status.Title + ": " + status.ItemCount + " cues, " + status.LineCount + " rows, " + where
                + ". Source: " + status.Source + ". File: " + file + ". Auto-advance " + advance
                + ". Delay " + status.DelaySeconds + "s. " + obs + ". " + cameras + ". " + mixer
-               + ". Cameras and the mixer are not kept connected.";
+               + ". " + recording + ". Cameras and the mixer are not kept connected.";
+    }
+
+    private static string DescribeRecording(CueRecordingStatus recording)
+    {
+        if (!recording.Active)
+        {
+            return "no cue-started recording";
+        }
+
+        var item = string.IsNullOrWhiteSpace(recording.OwnerText) ? "a cue" : "“" + recording.OwnerText + "”";
+        if (recording.Warning)
+        {
+            var seconds = recording.RemainingSeconds ?? 0;
+            return "recording from " + item + " will auto-stop in " + seconds + "s";
+        }
+
+        return recording.Held
+            ? "keeping the recording from " + item
+            : "recording from " + item + " is active";
     }
 
     private static JsonObject StatusJson(CueSessionStatus status, CueSessionItem? current)
@@ -696,7 +801,24 @@ public static partial class CueScriptMcpTools
             },
             ["camerasConfigured"] = status.CamerasConfigured,
             ["mixerConfigured"] = status.MixerConfigured,
-            ["dirty"] = status.CueListDirty
+            ["dirty"] = status.CueListDirty,
+            ["recording"] = RecordingJson(status.Recording ?? new CueRecordingStatus())
+        };
+    }
+
+    private static JsonObject RecordingJson(CueRecordingStatus recording)
+    {
+        return new JsonObject
+        {
+            ["active"] = recording.Active,
+            ["warning"] = recording.Warning,
+            ["held"] = recording.Held,
+            ["canStop"] = recording.CanStop,
+            ["remainingSeconds"] = recording.RemainingSeconds is int seconds
+                ? JsonValue.Create(seconds)
+                : null,
+            ["ownerIndex"] = recording.OwnerIndex is int index ? JsonValue.Create(index) : null,
+            ["ownerText"] = recording.OwnerText
         };
     }
 

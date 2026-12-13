@@ -84,5 +84,6 @@
     "recordingRemuxPollMilliseconds": 2000,
     "mcpHttpSeconds": 60
   },
-  "theme": "dark"
+  "theme": "dark",
+  "recordingStopWarningSeconds": 10
 }

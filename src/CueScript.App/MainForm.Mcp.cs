@@ -24,7 +24,8 @@ internal sealed partial class MainForm
                 ObsPort = _config.Obs.Port,
                 CamerasConfigured = _config.Cameras?.Count ?? 0,
                 MixerConfigured = !string.IsNullOrWhiteSpace(_config.Mixer?.Ip),
-                CueListDirty = _cueListDirty
+                CueListDirty = _cueListDirty,
+                Recording = CaptureRecordingForMcp()
             },
             Items = BuildItemViews(),
             CueListJson = CueListResourceWriter.Write(_loadedCues)

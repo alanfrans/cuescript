@@ -4,6 +4,17 @@ All notable changes to CueScript are recorded here. Newest changes go at the top
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-13
+
+### Added
+
+- Leaving a cue that started an OBS recording shows a non-blocking warning with a countdown, then auto-stops the recording. **Keep recording** (or MCP `keep_recording`) cancels that stop. **Stop now** (or MCP `stop_recording`) stops immediately. The countdown length is **Settings → Stop warning (s)**, default 10, saved as `recordingStopWarningSeconds`.
+- `get_status` includes a `recording` object (active, warning, held, remaining seconds, owner cue). Tool results still omit passwords, the MCP token, and camera logins.
+
+### Changed
+
+- Product version is 2.3.0. The MCP `initialize` result uses that version.
+
 ## [2.2.0] - 2026-12-13
 
 ### Added

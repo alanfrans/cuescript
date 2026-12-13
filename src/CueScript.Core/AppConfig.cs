@@ -168,6 +168,7 @@ public sealed class AppConfig
     public const string FileName = "config.json";
     public const string AppFolderName = "cuescript";
     public const int DefaultDelaySeconds = 3;
+    public const int DefaultRecordingStopWarningSeconds = RecordingLeaveWatch.DefaultWarningSeconds;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -265,6 +266,13 @@ public sealed class AppConfig
     [JsonPropertyName("recordingNameFormat")]
     public string RecordingNameFormat { get; set; } = RecordingNaming.DefaultFormat;
 
+    /// <summary>
+    /// Seconds to wait after leaving a cue that started an OBS recording before
+    /// auto-stopping. Default 10. 0 stops as soon as the highlight leaves.
+    /// </summary>
+    [JsonPropertyName("recordingStopWarningSeconds")]
+    public int RecordingStopWarningSeconds { get; set; } = DefaultRecordingStopWarningSeconds;
+
     [JsonIgnore]
     public string? LoadedFromPath { get; set; }
 
@@ -348,6 +356,8 @@ public sealed class AppConfig
         {
             config.DelaySeconds = 0;
         }
+
+        config.RecordingStopWarningSeconds = RecordingLeaveWatch.NormalizeSeconds(config.RecordingStopWarningSeconds);
 
         config.Triggers ??= new List<TriggerMapping>();
         foreach (var trigger in config.Triggers)

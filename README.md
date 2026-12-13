@@ -113,6 +113,7 @@ Older config files that still use a single `obsAction` / `scriptPath` (and `altS
 - **cameras[].address** — optional VISCA camera number, 1–7. Omitted means the profile default (1).
 - **mixer.port** — websocket port, default `80`. Port 80 is left off (`ws://192.0.2.50`). Set in **Cameras and mixer…** with the camera port.
 - **nameRecordings** and **recordingNameFormat** — when recording is renamed, the format can include `{date}`, `{time}`, `{item}`, `{option}`, and `{trigger}`. The default is `{date} {item}`.
+- **recordingStopWarningSeconds** — after you leave a cue that started an OBS recording, CueScript waits this many seconds (default 10) and then sends OBS StopRecord. 0 stops as soon as you leave. **Keep recording** on the warning banner cancels that stop.
 
 ### Settings
 
@@ -272,6 +273,14 @@ Tunables live in the `board` section of `config.json`: `sketchMaxDimension` (lon
 
 A Delay step can end early when you leave that cue. One case is Start Record, a 300 second delay with **End early if I move to another item** checked, then Stop Record. If you move to the next cue two minutes in, Stop Record runs right away. Moving back does not undo that. Main and Alt on the same cue are not leaving. The same leave happens when **Auto-advance by time** moves the highlight, and when MCP `next_item`, `previous_item`, `go_to_item`, or `load_cue_list` moves it. Delays without the checkbox still wait the full time, and so does the rest of a running sequence. Script Maker still writes the full `timeout` or `Start-Sleep`, plus a comment that the early end only happens inside CueScript.
 
+## Leaving a recording cue
+
+When a cue's steps include OBS **Start recording** (or **Toggle recording** while nothing is tracked) and that sequence does **not** already contain **Stop recording**, CueScript remembers that this cue started the recording.
+
+If you then highlight a different cue, a banner counts down (default 10 seconds, **Settings → Stop warning (s)**). When it reaches zero, CueScript sends OBS StopRecord — the same request a Stop recording step uses. **Keep recording** cancels the auto-stop; moving further does not warn again until you return to the recording cue and leave it once more. **Stop now** stops immediately. Returning to the recording cue during the countdown cancels the warning and leaves OBS recording.
+
+This does not apply to PowerShell, Open, or hotkey steps. Those can start other software, but CueScript cannot stop that software, so it does not show a stop countdown for them. Put an OBS Start recording step on the cue if you want the leave warning. A Start Record + Delay (end early on leave) + Stop Record sequence still stops itself on leave, as above; the banner is not used for that case.
+
 ## MCP
 
 CueScript can expose the running cue list to an assistant over the Model Context Protocol. The server is off until you turn it on. It listens only on `127.0.0.1`, checks the `Origin` header, and can require a bearer token. Passwords, camera logins, the mixer IP, and the token itself are not returned by any tool.
@@ -321,7 +330,9 @@ Claude Desktop (`claude_desktop_config.json`), Cursor (`.cursor/mcp.json` or the
 
 | Tool | What it does |
 | --- | --- |
-| `get_status` | Loaded file, title, current index, cue count, delay, auto-advance, and whether OBS is connected. Camera and mixer state is only "configured" or not. |
+| `get_status` | Loaded file, title, current index, cue count, delay, auto-advance, whether OBS is connected, and `recording` (cue-started OBS recording, leave warning, remaining seconds). Camera and mixer state is only "configured" or not. |
+| `keep_recording` | Cancel the auto-stop after leaving a cue that started an OBS recording. |
+| `stop_recording` | Stop that OBS recording now. |
 | `list_items` | Every on-screen row, including Begin and End. Index, order, text, time, duration, and whether Main or Alt steps will run. |
 | `get_current_item` | The highlighted row. |
 | `next_item` | Highlight the next row (Down). Does not run steps immediately. |
