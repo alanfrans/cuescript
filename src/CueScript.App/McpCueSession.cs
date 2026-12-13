@@ -30,6 +30,40 @@ internal sealed class McpCueSession : ICueListSession
 
     public CameraTypesResult ListCameraTypes() => OnUi(_form.ListCameraTypesForMcp);
 
+    public CueEditResult NewScript(string? title, bool confirm) => OnUi(() => _form.NewScriptForMcp(title, confirm));
+
+    public CueEditResult SetScriptTitle(string title) => OnUi(() => _form.SetScriptTitleForMcp(title));
+
+    public CueEditResult ClearScript(bool confirm) => OnUi(() => _form.ClearScriptForMcp(confirm));
+
+    public CueEditResult AddCue(string text, int? at, string? time, string? duration) =>
+        OnUi(() => _form.AddCueForMcp(text, at, time, duration));
+
+    public CueEditResult UpdateCue(
+        int? index,
+        double? order,
+        string? text,
+        bool hasTime,
+        string? time,
+        bool hasDuration,
+        string? duration) =>
+        OnUi(() => _form.UpdateCueForMcp(index, order, text, hasTime, time, hasDuration, duration));
+
+    public CueEditResult MoveCue(int from, int to) => OnUi(() => _form.MoveCueForMcp(from, to));
+
+    public CueEditResult RemoveCue(int? index, double? order, bool confirm) =>
+        OnUi(() => _form.RemoveCueForMcp(index, order, confirm));
+
+    public CueEditResult AddStep(int? index, double? order, bool alt, ActionStep step) =>
+        OnUi(() => _form.AddStepForMcp(index, order, alt, step));
+
+    public CueEditResult RemoveStep(int? index, double? order, bool alt, int stepIndex) =>
+        OnUi(() => _form.RemoveStepForMcp(index, order, alt, stepIndex));
+
+    public CueScriptSnapshot GetScript() => OnUi(_form.GetScriptForMcp);
+
+    public CueEditResult SaveScript(string path, bool confirm) => OnUi(() => _form.SaveScriptForMcp(path, confirm));
+
     public async Task<CameraCommandResult> RunCameraAsync(ActionStep step, CancellationToken cancellationToken)
     {
         var cameras = OnUi(_form.SnapshotCamerasForMcp);

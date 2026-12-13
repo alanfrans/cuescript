@@ -9,6 +9,8 @@ All notable changes to CueScript are recorded here. Newest changes go at the top
 ### Added
 
 - MCP camera tools on the running app: `list_cameras`, `list_camera_types`, `recall_camera_preset`, `save_camera_preset`, and `move_camera`. They reuse the same camera profiles and `CameraClient` path as a Camera step (Test now). `save_camera_preset` requires `confirm` true because it overwrites a preset on the camera. Tool results do not include user names, passwords, or the MCP token.
+- Ad-hoc cue list tools: `new_script`, `set_script_title`, `clear_script`, `add_cue`, `update_cue`, `move_cue`, `remove_cue`, `add_step`, `remove_step`, `get_script`, and `save_script`. Build a list without pasting JSON. `add_step` takes type-specific fields (camera preset, delay seconds, OBS scene, and so on). Destructive calls (`new_script` when replacing cues or unsaved edits, `clear_script`, `remove_cue`, overwriting a file with `save_script`) require `confirm` true. Validation returns plain errors instead of JSON exceptions.
+- Cue list window: **New**, **Add cue**, and **Save**. New starts a blank list (with a confirm if cues or unsaved edits exist). Add cue appends wording, optional time, and duration. Save writes the live JSON and remembers the path for Reload.
 - README MCP client config now shows Claude Desktop, Cursor, and other stdio hosts using `CueScript.exe --mcp-stdio`.
 
 ### Changed

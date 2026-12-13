@@ -99,6 +99,7 @@ public class CueListMcpTests
         Assert.False(status["obs"]!["connected"]!.GetValue<bool>());
         Assert.Equal("localhost", status["obs"]!["host"]!.GetValue<string>());
         Assert.False(status["mixerConfigured"]!.GetValue<bool>());
+        Assert.False(status["dirty"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -356,42 +357,208 @@ public class CueListMcpTests
         Assert.Equal("0002", _session.LastCameraStep.TiltPositionHex);
     }
 
+    [Fact]
+    public async Task New_script_requires_confirm_when_cues_exist_then_builds_cues_and_steps()
+    {
+        var blocked = await Call("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"new_script","arguments":{"title":"Ad hoc"}}}""");
+        Assert.True(blocked["result"]!["isError"]!.GetValue<bool>());
+        Assert.Contains("confirm", blocked["result"]!["content"]![0]!["text"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+
+        var started = await Call("""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"new_script","arguments":{"title":"Ad hoc","confirm":true}}}""");
+        Assert.Null(started["result"]!["isError"]);
+        Assert.Equal(0, started["result"]!["structuredContent"]!["itemCount"]!.GetValue<int>());
+
+        var missingText = await Call("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"add_cue","arguments":{}}}""");
+        Assert.True(missingText["result"]!["isError"]!.GetValue<bool>());
+        Assert.Contains("text", missingText["result"]!["content"]![0]!["text"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+
+        var badTime = await Call("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"add_cue","arguments":{"text":"Opening","time":"tomorrow"}}}""");
+        Assert.True(badTime["result"]!["isError"]!.GetValue<bool>());
+        Assert.Contains("HH:mm", badTime["result"]!["content"]![0]!["text"]!.GetValue<string>(), StringComparison.Ordinal);
+
+        var opening = await Call("""{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"add_cue","arguments":{"text":"Opening","time":"19:00"}}}""");
+        Assert.Null(opening["result"]!["isError"]);
+        var welcome = await Call("""{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"add_cue","arguments":{"text":"Welcome","at":0,"duration":90}}}""");
+        Assert.Equal(0, welcome["result"]!["structuredContent"]!["cueIndex"]!.GetValue<int>());
+        Assert.Equal(2, welcome["result"]!["structuredContent"]!["itemCount"]!.GetValue<int>());
+
+        var camera = await Call("""{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"add_step","arguments":{"index":0,"type":"Camera","camera":"Wide","preset":3}}}""");
+        Assert.Null(camera["result"]!["isError"]);
+        var delay = await Call("""{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"add_step","arguments":{"index":1,"type":"Delay","seconds":2,"endEarlyOnLeave":true}}}""");
+        Assert.Null(delay["result"]!["isError"]);
+        var powershell = await Call("""{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"add_step","arguments":{"index":1,"type":"PowerShell","command":"Write-Host secret-inline"}}}""");
+        Assert.Null(powershell["result"]!["isError"]);
+        var open = await Call("""{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"add_step","arguments":{"index":1,"option":"Alt","type":"Open","path":"C:\\\\show\\\\a.bat","arguments":"password=hunter2"}}}""");
+        Assert.Null(open["result"]!["isError"]);
+
+        var updated = await Call("""{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"update_cue","arguments":{"index":1,"text":"Opening remarks","duration":null}}}""");
+        Assert.Null(updated["result"]!["isError"]);
+        var moved = await Call("""{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"move_cue","arguments":{"from":1,"to":0}}}""");
+        Assert.Null(moved["result"]!["isError"]);
+
+        var script = await Call("""{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"get_script","arguments":{}}}""");
+        Assert.Null(script["result"]!["isError"]);
+        var body = script["result"]!["structuredContent"]!;
+        Assert.True(body["dirty"]!.GetValue<bool>());
+        Assert.Equal("Ad hoc", body["title"]!.GetValue<string>());
+        Assert.Equal("Opening remarks", body["items"]![0]!["text"]!.GetValue<string>());
+        Assert.Equal("Welcome", body["items"]![1]!["text"]!.GetValue<string>());
+        Assert.Equal(1d, body["items"]![0]!["order"]!.GetValue<double>());
+        Assert.Equal(2d, body["items"]![1]!["order"]!.GetValue<double>());
+        Assert.Equal("Write-Host secret-inline", body["items"]![0]!["steps"]![1]!["command"]!.GetValue<string>());
+        Assert.Equal("password=hunter2", body["items"]![0]!["altSteps"]![0]!["arguments"]!.GetValue<string>());
+        Assert.Equal("Wide", body["items"]![1]!["steps"]![0]!["camera"]!.GetValue<string>());
+        Assert.Equal(3, body["items"]![1]!["steps"]![0]!["preset"]!.GetValue<int>());
+        var raw = script.ToJsonString();
+        Assert.DoesNotContain("mcpToken", raw, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("secret-inline", raw, StringComparison.Ordinal);
+
+        var resource = await Call("""{"jsonrpc":"2.0","id":14,"method":"resources/read","params":{"uri":"cuescript://cuelist"}}""");
+        var resourceText = resource["result"]!["contents"]![0]!["text"]!.GetValue<string>();
+        Assert.DoesNotContain("secret-inline", resourceText, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2", resourceText, StringComparison.Ordinal);
+        Assert.Contains("Welcome", resourceText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Remove_clear_and_save_require_confirm_and_invalid_steps_are_plain_errors()
+    {
+        var unknownType = await Call("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_step","arguments":{"index":0,"type":"nope"}}}""");
+        Assert.True(unknownType["result"]!["isError"]!.GetValue<bool>());
+        Assert.Contains("Camera, Delay, Mixer, Obs, Open, or PowerShell", unknownType["result"]!["content"]![0]!["text"]!.GetValue<string>(), StringComparison.Ordinal);
+
+        var missingCamera = await Call("""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"add_step","arguments":{"index":0,"type":"Camera","preset":1}}}""");
+        Assert.True(missingCamera["result"]!["isError"]!.GetValue<bool>());
+        Assert.Contains("camera", missingCamera["result"]!["content"]![0]!["text"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+
+        var noConfirm = await Call("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"remove_cue","arguments":{"index":0}}}""");
+        Assert.True(noConfirm["result"]!["isError"]!.GetValue<bool>());
+        Assert.Contains("confirm", noConfirm["result"]!["content"]![0]!["text"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+        Assert.Single((await Call("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_script","arguments":{}}}"""))["result"]!["structuredContent"]!["items"]!.AsArray());
+
+        var removed = await Call("""{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"remove_cue","arguments":{"index":0,"confirm":true}}}""");
+        Assert.Null(removed["result"]!["isError"]);
+        Assert.Equal(0, removed["result"]!["structuredContent"]!["itemCount"]!.GetValue<int>());
+
+        var title = await Call("""{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"set_script_title","arguments":{"title":"Blank show"}}}""");
+        Assert.Equal("Blank show", title["result"]!["structuredContent"]!["title"]!.GetValue<string>());
+
+        var folder = Path.Combine(Path.GetTempPath(), "cuescript-adhoc-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, "show.json");
+        try
+        {
+            var saved = await Call(ToolCall(7, "save_script", new JsonObject { ["path"] = file }));
+            Assert.Null(saved["result"]!["isError"]);
+            Assert.True(File.Exists(file));
+            var exists = CueListParser.Parse(File.ReadAllText(file), "disk");
+            Assert.Equal("Blank show", exists.Title);
+            Assert.Empty(exists.Items);
+
+            var blocked = await Call(ToolCall(8, "save_script", new JsonObject { ["path"] = file }));
+            Assert.True(blocked["result"]!["isError"]!.GetValue<bool>());
+            Assert.Contains("confirm", blocked["result"]!["content"]![0]!["text"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+
+            var overwrite = await Call(ToolCall(9, "save_script", new JsonObject { ["path"] = file, ["confirm"] = true }));
+            Assert.Null(overwrite["result"]!["isError"]);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+
+        var clearBlocked = await Call("""{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"clear_script","arguments":{}}}""");
+        Assert.True(clearBlocked["result"]!["isError"]!.GetValue<bool>());
+        var cleared = await Call("""{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"clear_script","arguments":{"confirm":true}}}""");
+        Assert.Null(cleared["result"]!["isError"]);
+        Assert.Equal(0, cleared["result"]!["structuredContent"]!["itemCount"]!.GetValue<int>());
+    }
+
+    private static string ToolCall(int id, string name, JsonObject arguments) =>
+        new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = id,
+            ["method"] = "tools/call",
+            ["params"] = new JsonObject
+            {
+                ["name"] = name,
+                ["arguments"] = arguments
+            }
+        }.ToJsonString();
+
     private sealed class FakeCueSession : ICueListSession
     {
         public List<string> Calls { get; } = new();
 
+        private CueList _list = new(
+            "Show",
+            "memory",
+            [
+                new CueItem
+                {
+                    Text = "Welcome",
+                    Order = 1,
+                    Time = "19:00",
+                    TimeLabel = "19:00",
+                    Steps =
+                    [
+                        new ActionStep { Type = ActionStepType.PowerShell, ScriptPath = "scripts/a.ps1" }
+                    ]
+                }
+            ]);
+
+        private string? _path;
+        private bool _dirty;
+
         public CueSessionSnapshot Snapshot()
         {
+            var rows = new List<CueSessionItem>
+            {
+                new()
+                {
+                    Index = 0,
+                    Kind = "begin",
+                    Text = "Begin",
+                    IsCurrent = _list.Items.Count == 0
+                }
+            };
+            for (var i = 0; i < _list.Items.Count; i++)
+            {
+                var cue = _list.Items[i];
+                rows.Add(new CueSessionItem
+                {
+                    Index = i + 1,
+                    Kind = "item",
+                    Order = cue.Order,
+                    Text = cue.Text,
+                    Time = cue.Time,
+                    Duration = cue.Duration,
+                    HasSteps = cue.Steps is { Count: > 0 },
+                    HasAltSteps = cue.AltSteps is { Count: > 0 },
+                    IsCurrent = i == 0,
+                    Option = "Main"
+                });
+            }
+
+            rows.Add(new CueSessionItem { Index = rows.Count, Kind = "end", Text = "End" });
             return new CueSessionSnapshot
             {
                 Status = new CueSessionStatus
                 {
-                    Title = "Show",
-                    Source = "memory",
-                    CurrentIndex = 1,
-                    ItemCount = 1,
-                    LineCount = 3,
+                    LoadedFile = _path,
+                    Title = _list.Title,
+                    Source = _list.Source,
+                    CurrentIndex = _list.Items.Count == 0 ? 0 : 1,
+                    ItemCount = _list.Items.Count,
+                    LineCount = rows.Count,
                     DelaySeconds = 3,
                     ObsHost = "localhost",
-                    ObsPort = 4455
+                    ObsPort = 4455,
+                    CueListDirty = _dirty
                 },
-                Items =
-                [
-                    new CueSessionItem { Index = 0, Kind = "begin", Text = "Begin" },
-                    new CueSessionItem
-                    {
-                        Index = 1,
-                        Kind = "item",
-                        Order = 1,
-                        Text = "Welcome",
-                        Time = "19:00",
-                        HasSteps = true,
-                        IsCurrent = true,
-                        Option = "Main"
-                    },
-                    new CueSessionItem { Index = 2, Kind = "end", Text = "End" }
-                ],
-                CueListJson = """{"title":"Show","source":"memory","items":[{"order":1,"text":"Welcome"}]}"""
+                Items = rows,
+                CueListJson = CueListResourceWriter.Write(_list)
             };
         }
 
@@ -527,5 +694,155 @@ public class CueListMcpTests
         }
 
         public ActionStep? LastCameraStep { get; private set; }
+
+        public CueEditResult NewScript(string? title, bool confirm)
+        {
+            Calls.Add("script:new");
+            if ((_list.Items.Count > 0 || _dirty) && !confirm)
+            {
+                return CueEditResult.Fail(
+                    "The current list has cues or unsaved edits. Pass confirm true to replace it with a blank list.");
+            }
+
+            _list = CueListEditing.Empty(title);
+            _path = null;
+            _dirty = true;
+            return CueEditResult.Success("Started a new cue list.", _list);
+        }
+
+        public CueEditResult SetScriptTitle(string title)
+        {
+            Calls.Add("script:title");
+            _list = CueListEditing.WithTitle(_list, title);
+            _dirty = true;
+            return CueEditResult.Success("Title is “" + _list.Title + "”.", _list);
+        }
+
+        public CueEditResult ClearScript(bool confirm)
+        {
+            Calls.Add("script:clear");
+            if (!confirm)
+            {
+                return CueEditResult.Fail("Clearing the cue list discards unsaved cues. Pass confirm true to continue.");
+            }
+
+            _list = CueListEditing.Empty(_list.Title);
+            _path = null;
+            _dirty = true;
+            return CueEditResult.Success("Cleared the cue list.", _list);
+        }
+
+        public CueEditResult AddCue(string text, int? at, string? time, string? duration)
+        {
+            Calls.Add("script:add-cue");
+            return Apply(CueListEditing.AddCue(_list, text, at, time, duration));
+        }
+
+        public CueEditResult UpdateCue(
+            int? index,
+            double? order,
+            string? text,
+            bool hasTime,
+            string? time,
+            bool hasDuration,
+            string? duration)
+        {
+            Calls.Add("script:update-cue");
+            return Apply(CueListEditing.UpdateCue(_list, index, order, text, hasTime, time, hasDuration, duration));
+        }
+
+        public CueEditResult MoveCue(int from, int to)
+        {
+            Calls.Add("script:move-cue");
+            return Apply(CueListEditing.MoveCue(_list, from, to));
+        }
+
+        public CueEditResult RemoveCue(int? index, double? order, bool confirm)
+        {
+            Calls.Add("script:remove-cue");
+            return Apply(CueListEditing.RemoveCue(_list, index, order, confirm));
+        }
+
+        public CueEditResult AddStep(int? index, double? order, bool alt, ActionStep step)
+        {
+            Calls.Add("script:add-step");
+            return Apply(CueListEditing.AddStep(_list, index, order, alt, step));
+        }
+
+        public CueEditResult RemoveStep(int? index, double? order, bool alt, int stepIndex)
+        {
+            Calls.Add("script:remove-step");
+            return Apply(CueListEditing.RemoveStep(_list, index, order, alt, stepIndex));
+        }
+
+        public CueScriptSnapshot GetScript()
+        {
+            Calls.Add("script:get");
+            return new CueScriptSnapshot
+            {
+                Title = _list.Title,
+                Source = _list.Source,
+                Path = _path,
+                Dirty = _dirty,
+                Items = _list.Items,
+                Json = CueListEditing.WriteFileJson(_list)
+            };
+        }
+
+        public CueEditResult SaveScript(string path, bool confirm)
+        {
+            Calls.Add("script:save");
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return CueEditResult.Fail("Pass path, the .json file to write.");
+            }
+
+            string full;
+            try
+            {
+                full = Path.GetFullPath(path.Trim());
+            }
+            catch (Exception ex)
+            {
+                return CueEditResult.Fail("That path is not valid: " + ex.Message);
+            }
+
+            if (File.Exists(full) && !confirm)
+            {
+                return CueEditResult.Fail("That file already exists. Pass confirm true to overwrite it.");
+            }
+
+            try
+            {
+                var folder = Path.GetDirectoryName(full);
+                if (!string.IsNullOrEmpty(folder))
+                {
+                    Directory.CreateDirectory(folder);
+                }
+
+                File.WriteAllText(full, CueListEditing.WriteFileJson(_list));
+            }
+            catch (Exception ex)
+            {
+                return CueEditResult.Fail("Could not write " + full + ": " + ex.Message);
+            }
+
+            _path = full;
+            _dirty = false;
+            _list = new CueList(_list.Title, full, _list.Items);
+            return CueEditResult.Success("Saved " + _list.Title + " to " + full + ".", _list);
+        }
+
+        private CueEditResult Apply(CueEditResult result)
+        {
+            if (!result.Ok)
+            {
+                return result;
+            }
+
+            _list = result.List;
+            _dirty = true;
+            return result;
+        }
     }
 }

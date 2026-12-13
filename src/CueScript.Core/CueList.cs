@@ -196,11 +196,6 @@ public static class CueListParser
                 fileIndex++;
             }
 
-            if (pending.Count == 0)
-            {
-                throw new InvalidOperationException("The cue list has no items.");
-            }
-
             var sorted = pending
                 .OrderBy(item => item.Order.HasValue ? 0 : 1)
                 .ThenBy(item => item.Order ?? double.MaxValue)
@@ -241,15 +236,8 @@ public static class CueListParser
         return false;
     }
 
-    private static string? CombineLabel(string? time, string? duration)
-    {
-        if (time is not null && duration is not null)
-        {
-            return time + " · " + duration;
-        }
-
-        return time ?? duration;
-    }
+    private static string? CombineLabel(string? time, string? duration) =>
+        CueTime.CombineLabel(time, duration);
 
     private static List<ActionStep>? CloneSteps(List<ActionStep>? steps)
     {
@@ -329,6 +317,29 @@ public static class CueTime
         instant = default;
         display = string.Empty;
         return false;
+    }
+
+    public static string? CombineLabel(string? time, string? duration)
+    {
+        if (time is not null && duration is not null)
+        {
+            return time + " · " + duration;
+        }
+
+        return time ?? duration;
+    }
+
+    public static bool TryParseDurationText(string? text, out double seconds, out string display)
+    {
+        seconds = 0;
+        display = string.Empty;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(text.Trim()));
+        return TryParseDuration(document.RootElement, out seconds, out display);
     }
 
     public static bool TryParseDuration(JsonElement element, out double seconds, out string display)

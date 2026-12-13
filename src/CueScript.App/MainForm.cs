@@ -51,6 +51,7 @@ internal sealed partial class MainForm : Form
     private readonly StatusStrip _status;
     private readonly ToolStripStatusLabel _statusLabel;
     private CueList? _loadedCues;
+    private bool _cueListDirty;
     private McpLoopbackHost? _mcpHost;
 
     public MainForm()
@@ -123,6 +124,9 @@ internal sealed partial class MainForm : Form
         var loadFileButton = NewButton("Load file", (_, _) => LoadFromFile());
         var pasteButton = NewButton("Paste text", (_, _) => PasteText());
         var importButton = NewButton("Import page", (_, _) => _ = ImportWebPageAsync(null));
+        var newButton = NewButton("New", (_, _) => NewCueList());
+        var addCueButton = NewButton("Add cue", (_, _) => AddCueByHand());
+        var saveButton = NewButton("Save", (_, _) => SaveCueList());
         _autoAdvanceBox = new CheckBox
         {
             Text = "Auto-advance by time",
@@ -174,9 +178,21 @@ internal sealed partial class MainForm : Form
         extraButtons.Controls.Add(importButton);
         header.Controls.Add(extraButtons, 5, 0);
         header.Controls.Add(_sourceLabel, 0, 1);
-        header.SetColumnSpan(_sourceLabel, 4);
-        header.Controls.Add(_autoAdvanceBox, 4, 1);
-        header.SetColumnSpan(_autoAdvanceBox, 2);
+        header.SetColumnSpan(_sourceLabel, 3);
+        var editButtons = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            WrapContents = false,
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            Padding = new Padding(0)
+        };
+        editButtons.Controls.Add(newButton);
+        editButtons.Controls.Add(addCueButton);
+        editButtons.Controls.Add(saveButton);
+        header.Controls.Add(editButtons, 3, 1);
+        header.SetColumnSpan(editButtons, 2);
+        header.Controls.Add(_autoAdvanceBox, 5, 1);
 
         _lineList = new BufferedListBox
         {
@@ -469,6 +485,7 @@ internal sealed partial class MainForm : Form
         }
 
         ApplyCueList(cues);
+        _cueListDirty = false;
         Log("Loaded from file: " + path);
     }
 
@@ -518,12 +535,88 @@ internal sealed partial class MainForm : Form
             _reloadWebUrl = null;
             _config.CueListPath = null;
             ApplyCueList(CueListParser.Parse(dialog.PastedText, "pasted text"));
+            _cueListDirty = false;
             Log("Loaded pasted text.");
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, ex.Message, "CueScript", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+    }
+
+    private void NewCueList()
+    {
+        if (CueListNeedsConfirm() &&
+            MessageBox.Show(
+                this,
+                "Start a blank cue list? Unsaved cues will be discarded.",
+                "New cue list",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        var result = NewScriptForMcp("Cue list", confirm: true);
+        if (!result.Ok)
+        {
+            MessageBox.Show(this, result.Message, "CueScript", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void AddCueByHand()
+    {
+        using var dialog = new AddCueForm();
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        var result = AddCueForMcp(dialog.CueText, at: null, dialog.CueTime, dialog.CueDuration);
+        if (!result.Ok)
+        {
+            MessageBox.Show(this, result.Message, "CueScript", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void SaveCueList()
+    {
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Save cue list",
+            Filter = "Cue list (*.json)|*.json|All files (*.*)|*.*",
+            DefaultExt = "json",
+            AddExtension = true,
+            OverwritePrompt = true,
+            FileName = string.IsNullOrWhiteSpace(_reloadPath)
+                ? SafeFileName((_loadedCues?.Title ?? "cue-list") + ".json")
+                : Path.GetFileName(_reloadPath)
+        };
+        if (!string.IsNullOrWhiteSpace(_reloadPath))
+        {
+            dialog.InitialDirectory = Path.GetDirectoryName(_reloadPath);
+        }
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        var result = SaveScriptForMcp(dialog.FileName, confirm: true);
+        if (!result.Ok)
+        {
+            MessageBox.Show(this, result.Message, "CueScript", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private static string SafeFileName(string name)
+    {
+        foreach (var ch in Path.GetInvalidFileNameChars())
+        {
+            name = name.Replace(ch, '-');
+        }
+
+        return string.IsNullOrWhiteSpace(name) ? "cue-list.json" : name;
     }
 
     private async Task ImportWebPageAsync(string? url)
@@ -549,6 +642,7 @@ internal sealed partial class MainForm : Form
             _reloadPath = null;
             _reloadPaste = null;
             ApplyCueList(CueList.FromLines(document.Title, document.Lines, url));
+            _cueListDirty = false;
             Log($"Imported {document.Lines.Count} cues from {url}.");
         }
         catch (Exception ex)
