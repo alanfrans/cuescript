@@ -11,7 +11,7 @@
     <RootNamespace>CueScript.App</RootNamespace>
     <AssemblyName>CueScript</AssemblyName>
     <Product>CueScript</Product>
-    <Version>2.1.0</Version>
+    <Version>2.2.0</Version>
     <Authors>Alan Frans</Authors>
     <Copyright>Copyright (c) 2026 Alan Frans</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

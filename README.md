@@ -296,11 +296,13 @@ A missing or empty `mcpToken` means no auth. A non-empty token is required on ev
 
 Highlighting and running steps are separate, the same as the window. `next_item`, `previous_item`, and `go_to_item` move the highlight (arrow keys or a click) and land on Main. Steps run after the highlight delay, or immediately when you call `run_current_steps` (Enter). Those three tools, and `load_cue_list`, count as leaving the current cue: a Delay with `endEarlyOnLeave` ends and the steps after it run immediately. Auto-advance by time does the same when it moves the highlight.
 
-### Claude Desktop
+### Claude Desktop, Cursor, and other stdio clients
 
-Claude Desktop launches a command and speaks MCP on that process's stdin and stdout. CueScript's window is already running; the extra process is only a bridge. It reads the port and token from `config.json` and forwards each line to the HTTP endpoint. Start CueScript and leave MCP enabled before the client connects. If the app is not running, the bridge returns a JSON-RPC error that says so.
+The client launches a command and speaks MCP on that process's stdin and stdout (JSON-RPC 2.0, one message per line). CueScript's window is already running; the extra process is only a bridge. It reads the port and token from `config.json` and forwards each line to the HTTP endpoint on `127.0.0.1`. Start CueScript and leave MCP enabled before the client connects. If the app is not running, the bridge returns a JSON-RPC error that says so.
 
-`claude_desktop_config.json`:
+`--mcp-stdio` is on `CueScript.exe` rather than a second project so the client starts the same binary that sits next to `config.json`. A WinExe has no console window; when the client redirects stdin and stdout, those handles are enough.
+
+Claude Desktop (`claude_desktop_config.json`), Cursor (`.cursor/mcp.json` or the MCP servers UI), and a local MCP host for Grok Bot can all use:
 
 ```json
 {
@@ -330,6 +332,13 @@ Claude Desktop launches a command and speaks MCP on that process's stdin and std
 | `set_auto_advance` | Turn auto-advance by time on or off. |
 | `list_board_zones` | Zones on the image board: name, the script each runs, and its rectangle as 0 to 1 fractions of the picture. Runs nothing. |
 | `press_board_zone` | Run the script of the zone with this `name`, the same as clicking it. Main steps only. |
+| `list_cameras` | Cameras in Settings: name, type, IP, port, optional VISCA address, protocol, and whether a login is stored. No user names or passwords. |
+| `list_camera_types` | Camera profiles (built-in and `camera-types` JSON): name, protocol, VISCA transport, default port, auth kind, and action keys. No command templates or credentials. |
+| `recall_camera_preset` | Recall `preset` on `camera`, the same as a Camera step PresetCall (Test now). |
+| `save_camera_preset` | Save the current position into `preset` on `camera`. Overwrites that slot. Requires `confirm` true. |
+| `move_camera` | Move `camera` now: `PanTilt` (needs `direction` and `seconds`), `ZoomIn` / `ZoomOut` (need `seconds`), `Home`, `Stop`, or `Absolute` (`panPosition` and `tiltPosition` as 4 hex digits). Timed pan/tilt and zoom wait, then send stop. |
+
+Camera tools send through the same `CameraClient` / profile templates as a Camera step. They need CueScript running with MCP on. They do not move the cue list highlight.
 
 `resources/list` and `resources/read` expose the loaded cue list at `cuescript://cuelist`. That JSON is the cue list only (no Begin or End). Inline script text and Open-step arguments are left out.
 

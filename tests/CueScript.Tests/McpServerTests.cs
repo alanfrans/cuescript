@@ -24,6 +24,7 @@ public class McpServerTests
             """.Replace("VERSION", version));
         Assert.Equal(version, response["result"]!["protocolVersion"]!.GetValue<string>());
         Assert.Equal("cuescript", response["result"]!["serverInfo"]!["name"]!.GetValue<string>());
+        Assert.Equal(CueScriptInfo.Version, response["result"]!["serverInfo"]!["version"]!.GetValue<string>());
         Assert.NotNull(response["result"]!["capabilities"]!["tools"]);
         Assert.NotNull(response["result"]!["capabilities"]!["resources"]);
     }

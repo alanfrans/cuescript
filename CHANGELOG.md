@@ -4,6 +4,17 @@ All notable changes to CueScript are recorded here. Newest changes go at the top
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-13
+
+### Added
+
+- MCP camera tools on the running app: `list_cameras`, `list_camera_types`, `recall_camera_preset`, `save_camera_preset`, and `move_camera`. They reuse the same camera profiles and `CameraClient` path as a Camera step (Test now). `save_camera_preset` requires `confirm` true because it overwrites a preset on the camera. Tool results do not include user names, passwords, or the MCP token.
+- README MCP client config now shows Claude Desktop, Cursor, and other stdio hosts using `CueScript.exe --mcp-stdio`.
+
+### Changed
+
+- Product version is 2.2.0. The MCP `initialize` result uses that version.
+
 ## [2.1.0] - 2026-12-12
 
 ### Added

@@ -26,6 +26,40 @@ internal sealed class McpCueSession : ICueListSession
 
     public BoardPressResult PressBoardZone(string name) => OnUi(() => _form.PressBoardZoneForMcp(name));
 
+    public CameraListResult ListCameras() => OnUi(_form.ListCamerasForMcp);
+
+    public CameraTypesResult ListCameraTypes() => OnUi(_form.ListCameraTypesForMcp);
+
+    public async Task<CameraCommandResult> RunCameraAsync(ActionStep step, CancellationToken cancellationToken)
+    {
+        var cameras = OnUi(_form.SnapshotCamerasForMcp);
+        var timeout = OnUi(_form.CameraTimeoutForMcp);
+        try
+        {
+            await CameraClient.ExecuteAsync(
+                step,
+                cameras,
+                _form.AppendLogFromBackground,
+                cancellationToken,
+                timeout).ConfigureAwait(false);
+            var description = CameraProtocol.Describe(step);
+            return CameraCommandResult.Success(description + ".", description);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return CameraCommandResult.Fail("The camera did not respond in time.");
+        }
+        catch (OperationCanceledException)
+        {
+            return CameraCommandResult.Fail("The camera command was cancelled.");
+        }
+        catch (Exception ex)
+        {
+            _form.AppendLogFromBackground("Camera MCP: " + ex.Message);
+            return CameraCommandResult.Fail(ex.Message, CameraProtocol.Describe(step));
+        }
+    }
+
     private T OnUi<T>(Func<T> action)
     {
         if (_form.IsDisposed)

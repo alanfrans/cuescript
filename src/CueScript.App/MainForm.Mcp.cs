@@ -159,6 +159,59 @@ internal sealed partial class MainForm
         }
     }
 
+    internal CameraListResult ListCamerasForMcp()
+    {
+        var cameras = new List<CameraView>(_config.Cameras.Count);
+        foreach (var camera in _config.Cameras)
+        {
+            var profile = CameraProfileCatalog.Active.Find(camera.Type);
+            cameras.Add(new CameraView
+            {
+                Name = camera.Name,
+                Type = CameraType.Canonical(camera.Type),
+                Ip = camera.Ip ?? string.Empty,
+                Port = camera.Port,
+                Address = camera.Address,
+                Protocol = profile?.Protocol ?? string.Empty,
+                Transport = profile?.Transport,
+                HasLogin = !string.IsNullOrWhiteSpace(camera.User) || !string.IsNullOrWhiteSpace(camera.Password),
+                HasAbsolute = profile is not null && profile.TryGetAction("absolute", out _)
+            });
+        }
+
+        return new CameraListResult { Cameras = cameras };
+    }
+
+    internal CameraTypesResult ListCameraTypesForMcp()
+    {
+        var types = new List<CameraTypeView>(CameraProfileCatalog.Active.Profiles.Count);
+        foreach (var profile in CameraProfileCatalog.Active.Profiles)
+        {
+            types.Add(new CameraTypeView
+            {
+                Name = profile.Name,
+                Protocol = profile.Protocol,
+                Transport = profile.Transport,
+                DefaultPort = profile.DefaultPort,
+                Auth = string.IsNullOrWhiteSpace(profile.Auth) ? "none" : profile.Auth,
+                BuiltIn = profile.BuiltIn,
+                OverridesBuiltIn = profile.OverridesBuiltIn,
+                HasAbsolute = profile.TryGetAction("absolute", out _),
+                Actions = profile.Actions.Keys.ToList()
+            });
+        }
+
+        return new CameraTypesResult { Types = types };
+    }
+
+    internal IReadOnlyList<CameraDevice> SnapshotCamerasForMcp() =>
+        _config.Cameras.Select(camera => camera.Clone()).ToList();
+
+    internal TimeSpan CameraTimeoutForMcp() =>
+        TimeSpan.FromSeconds((_config.Timeouts ?? new TimeoutSettings()).CameraHttpSeconds);
+
+    internal void AppendLogFromBackground(string message) => LogFromRun(message);
+
     internal CueFlagResult SetAutoAdvanceForMcp(bool enabled)
     {
         _config.AutoAdvanceByTime = enabled;
@@ -186,7 +239,11 @@ internal sealed partial class MainForm
         try
         {
             var adapter = new CueScriptMcpAdapter(this);
-            var server = new McpServer(adapter, adapter, instructions: CueScriptMcpTools.Instructions);
+            var server = new McpServer(
+                adapter,
+                adapter,
+                serverVersion: CueScriptInfo.Version,
+                instructions: CueScriptMcpTools.Instructions);
             _mcpHost = McpLoopbackHost.Start(server, _config.McpPort, _config.McpToken);
             var auth = string.IsNullOrWhiteSpace(_config.McpToken) ? "no token" : "bearer token required";
             Log("MCP listening on " + _mcpHost.Url + " (" + auth + ").");

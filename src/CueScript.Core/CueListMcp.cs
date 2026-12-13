@@ -6,8 +6,9 @@ using System.Text.Json.Nodes;
 namespace CueScript;
 
 /// <summary>
-/// Live cue-list operations. The WinForms app implements this and marshals each call
-/// onto the UI thread. Tools call it; they do not touch the form themselves.
+/// Live cue-list, board, and camera operations. The WinForms app implements this
+/// and marshals UI-touching calls onto the UI thread. Tools call it; they do not
+/// touch the form themselves.
 /// </summary>
 public interface ICueListSession
 {
@@ -26,6 +27,12 @@ public interface ICueListSession
     BoardZonesResult ListBoardZones();
 
     BoardPressResult PressBoardZone(string name);
+
+    CameraListResult ListCameras();
+
+    CameraTypesResult ListCameraTypes();
+
+    Task<CameraCommandResult> RunCameraAsync(ActionStep step, CancellationToken cancellationToken);
 }
 
 public sealed class CueSessionSnapshot
@@ -200,12 +207,12 @@ public sealed class BoardPressResult
 /// Cue-list tools and the cuescript://cuelist resource. Replace this file when copying
 /// the MCP protocol classes into another app.
 /// </summary>
-public static class CueScriptMcpTools
+public static partial class CueScriptMcpTools
 {
     public const string CueListUri = "cuescript://cuelist";
 
     public const string Instructions =
-        "CueScript is showing a live cue list. next_item, previous_item, and go_to_item highlight a row the same way the arrow keys do and do not run steps immediately. Steps run after the highlight delay, or immediately when you call run_current_steps (the same as Enter). Moving the highlight with those tools, or with load_cue_list, ends a Delay that has endEarlyOnLeave set, and the steps after it run immediately. Auto-advance by time does the same when it moves the highlight. The cue list resource is cuescript://cuelist. Passwords and the MCP token are not available. The image board is separate from the cue list: list_board_zones lists its zones by name, and press_board_zone runs one zone's script now, the same as clicking it in run mode.";
+        "CueScript is showing a live cue list. next_item, previous_item, and go_to_item highlight a row the same way the arrow keys do and do not run steps immediately. Steps run after the highlight delay, or immediately when you call run_current_steps (the same as Enter). Moving the highlight with those tools, or with load_cue_list, ends a Delay that has endEarlyOnLeave set, and the steps after it run immediately. Auto-advance by time does the same when it moves the highlight. The cue list resource is cuescript://cuelist. Passwords, camera logins, the mixer IP, and the MCP token are not available. The image board is separate from the cue list: list_board_zones lists its zones by name, and press_board_zone runs one zone's script now, the same as clicking it in run mode. Cameras: list_cameras and list_camera_types describe the live Settings list and profiles without credentials. recall_camera_preset, save_camera_preset, and move_camera send the same commands as a Camera step (Test now). save_camera_preset overwrites that preset on the camera and requires confirm true.";
 
     public static readonly string[] ToolNames =
     [
@@ -219,7 +226,12 @@ public static class CueScriptMcpTools
         "load_cue_list",
         "set_auto_advance",
         "list_board_zones",
-        "press_board_zone"
+        "press_board_zone",
+        "list_cameras",
+        "list_camera_types",
+        "recall_camera_preset",
+        "save_camera_preset",
+        "move_camera"
     ];
 
     private const string EmptySchema = """{"type":"object","properties":{},"additionalProperties":false}""";
@@ -327,6 +339,7 @@ public static class CueScriptMcpTools
             "Run the script assigned to one image board zone now, the same as clicking the zone in run mode. Pass the zone's name. Does not move the cue list highlight.",
             PressSchema,
             (args, _) => Task.FromResult(PressBoardZone(session, args)));
+        RegisterCameraTools(registry, session);
         return registry;
     }
 
